@@ -364,7 +364,7 @@ function PiezaPendiente({ p, onChanged, notify, cuentaEtiqueta }: { p: Post; onC
   };
   // Regenera la imagen. Sin opts → tipo automático. Con {formato,variante} el admin
   // elige a mano foto o banner claro/oscuro (con su texto y diseño), y luego publica.
-  const regenerar = async (opts?: { formato?: "foto" | "banner"; variante?: "dark" | "light" }) => {
+  const regenerar = async (opts?: { formato?: "foto" | "banner"; variante?: "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" }) => {
     setRegenerando(true);
     try {
       const res = await fetch(`/api/admin/autopost/posts/${p.id}/regenerate-image`, {
@@ -390,6 +390,11 @@ function PiezaPendiente({ p, onChanged, notify, cuentaEtiqueta }: { p: Post; onC
       <button onClick={() => regenerar({ formato: "foto" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>{regenerando ? "Generando…" : "🖼 Foto"}</button>
       <button onClick={() => regenerar({ formato: "banner", variante: "dark" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🌑 Banner oscuro</button>
       <button onClick={() => regenerar({ formato: "banner", variante: "light" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>☀️ Banner claro</button>
+      <button onClick={() => regenerar({ formato: "banner", variante: "naranja" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🟠 Naranja (genérico)</button>
+      <button onClick={() => regenerar({ formato: "banner", variante: "lila" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🟣 Lila (mujer)</button>
+      <button onClick={() => regenerar({ formato: "banner", variante: "verde" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🟢 Verde (naturaleza)</button>
+      <button onClick={() => regenerar({ formato: "banner", variante: "azul" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🔵 Azul (salud)</button>
+      <button onClick={() => regenerar({ formato: "banner", variante: "rosa" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🩷 Rosa (diversidad)</button>
       <button onClick={() => accion("rechazar")} disabled={busy || regenerando} className={`${btn} border border-white/15 text-red-300`}>Rechazar</button>
     </>
   );

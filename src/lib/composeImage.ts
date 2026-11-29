@@ -7,7 +7,7 @@ import * as opentype from "opentype.js";
 // texto como PATHS vectoriales (geometrías), así NO dependemos de que librsvg
 // cargue fuentes (ni Pango/fontconfig ni @font-face vía data URL, que fallan en
 // Vercel Lambda y producían "tofu" □□□).
-const FONT_PATH = path.join(process.cwd(), "public", "fonts", "Montserrat-Bold.ttf");
+const FONT_PATH = path.join(process.cwd(), "public", "fonts", "Poppins-Bold.ttf");
 const _fontBuf = fs.readFileSync(FONT_PATH);
 // parse() en vez de loadSync() (deprecado en v2 y devuelve undefined).
 const FONT = opentype.parse(_fontBuf.buffer.slice(_fontBuf.byteOffset, _fontBuf.byteOffset + _fontBuf.byteLength) as ArrayBuffer);
@@ -321,14 +321,29 @@ export async function overlayReelPNG({
  * del tipo, titular grande, regla naranja, subtítulo y pie con la marca del
  * usuario. Texto como PATHS (mismos helpers que composeImage → portable en Vercel).
  * ==========================================================================*/
+// Variantes de color del banner. "dark"/"light" son el juego alterno de siempre
+// (noticias del blog). Los colores de marca (naranja, lila, verde, azul, rosa) son
+// para efemérides / piezas temáticas: salen del juego claro-oscuro y crean una gama
+// cromática en la parrilla. Convención temática de Go2 (Sebas, 29/11/2026):
+//   naranja = genérico / corporativo · lila = mujer (8M) · verde = naturaleza
+//   azul = salud · rosa = diversidad
+export type BannerVariante = "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa";
+
 const BANNER_COLORS: Record<string, { bg: string; title: string; sub: string; org: string; pillBg: string; pillText: string; rule: string }> = {
   dark:  { bg: "#101010", title: "#f4efe2", sub: "#f6c56a", org: "#f4efe2", pillBg: "#93bf30", pillText: "#22330a", rule: "#f9b23b" },
   light: { bg: "#f7f2e4", title: "#17140d", sub: "#5b5647", org: "#3b6d11", pillBg: "#93bf30", pillText: "#22330a", rule: "#f9b23b" },
+  // Fondo claro (texto oscuro):
+  naranja: { bg: "#F5A61C", title: "#201200", sub: "#5a3900", org: "#201200", pillBg: "#FFFFFF", pillText: "#9a5b00", rule: "#201200" },
+  // Fondos saturados (texto crema + pill blanca):
+  lila:  { bg: "#7B4FB7", title: "#F7F3EC", sub: "#E8DAF5", org: "#F7F3EC", pillBg: "#FFFFFF", pillText: "#5E3A92", rule: "#E9C7F0" },
+  verde: { bg: "#357C39", title: "#FFFFFF", sub: "#E7F4D7", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#255C28", rule: "#CFE88F" },
+  azul:  { bg: "#2B6FB2", title: "#F1F6FB", sub: "#CFE2F3", org: "#F1F6FB", pillBg: "#FFFFFF", pillText: "#1F5A96", rule: "#9FD0EE" },
+  rosa:  { bg: "#B83576", title: "#FFFFFF", sub: "#FBE3EE", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#9A2D63", rule: "#F7C9DF" },
 };
 
 export interface BannerOptions {
   aspectRatio: string;
-  variante: "dark" | "light";
+  variante: BannerVariante;
   pill: string;
   titulo: string;
   subtitulo?: string | null;
