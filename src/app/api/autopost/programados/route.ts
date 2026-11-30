@@ -15,8 +15,8 @@ export async function GET() {
   const ahora = new Date().toISOString();
   const { data: posts } = await auth.admin
     .from("autopost_posts")
-    .select("id, publish_at, imagen_url, texto, cuenta_id")
-    .eq("estado", "scheduled").eq("tipo", "manual").gt("publish_at", ahora)
+    .select("id, publish_at, imagen_url, texto, cuenta_id, red, tipo")
+    .eq("estado", "scheduled").gt("publish_at", ahora)
     .order("publish_at", { ascending: true });
 
   const cuentaIds = Array.from(new Set((posts || []).map((p) => p.cuenta_id)));
@@ -32,6 +32,8 @@ export async function GET() {
     publish_at: p.publish_at,
     imagen_url: p.imagen_url,
     cuenta: nombres[p.cuenta_id] || "cuenta",
+    red: p.red,            // "instagram" | "facebook" | "ambas"
+    manual: p.tipo === "manual", // true = la programaste tú; false = automática
     // Vista previa corta del texto (sin hashtags).
     preview: String(p.texto || "").replace(/#[^\s#]+/g, "").replace(/\s+/g, " ").trim().slice(0, 120),
   }));
@@ -46,9 +48,8 @@ export async function DELETE(request: NextRequest) {
   if (!id) return NextResponse.json({ error: "Falta el id." }, { status: 400 });
 
   const { data: post } = await auth.admin
-    .from("autopost_posts").select("id, estado, tipo").eq("id", id).maybeSingle();
+    .from("autopost_posts").select("id, estado").eq("id", id).maybeSingle();
   if (!post) return NextResponse.json({ error: "No encontrada." }, { status: 404 });
-  if (post.tipo !== "manual") return NextResponse.json({ error: "Solo se cancelan publicaciones programadas a mano." }, { status: 403 });
   if (post.estado !== "scheduled") {
     return NextResponse.json({ error: "Ya no se puede cancelar: está publicándose o ya se publicó." }, { status: 409 });
   }

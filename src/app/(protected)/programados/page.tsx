@@ -10,6 +10,8 @@ interface Programado {
   publish_at: string;
   imagen_url: string | null;
   cuenta: string;
+  red: string;      // "instagram" | "facebook" | "ambas"
+  manual: boolean;  // true = la programaste tú; false = automática
   preview: string;
 }
 
@@ -22,11 +24,18 @@ function fechaLegible(iso: string): string {
   } catch { return iso; }
 }
 
+function redLabel(red: string): string {
+  if (red === "ambas") return "Instagram + Facebook";
+  if (red === "facebook") return "Facebook";
+  return "Instagram";
+}
+
 export default function ProgramadosPage() {
   const [items, setItems] = useState<Programado[] | null>(null);
   const [error, setError] = useState("");
   const [cancelando, setCancelando] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [publicando, setPublicando] = useState<string | null>(null);
 
   const cargar = () => {
     fetch("/api/autopost/programados")
@@ -54,6 +63,20 @@ export default function ProgramadosPage() {
     }
   };
 
+  const publicarAhora = async (id: string) => {
+    setPublicando(id); setError("");
+    try {
+      const r = await fetch(`/api/admin/autopost/posts/${id}/publish-now`, { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.error) throw new Error(d.error || "No se pudo publicar");
+      setItems((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error al publicar");
+    } finally {
+      setPublicando(null);
+    }
+  };
+
   return (
     <div className="max-w-lg mx-auto">
       <div className="px-5 pt-8 pb-2 flex items-center justify-between">
@@ -61,7 +84,7 @@ export default function ProgramadosPage() {
       </div>
       <div className="px-5 pb-3">
         <h1 className="text-xl font-bold text-gray-900">Publicaciones programadas</h1>
-        <p className="text-sm text-gray-500 mt-0.5">Lo que saldrá solo a las 08:00. Puedes cancelar cualquiera antes de que se publique.</p>
+        <p className="text-sm text-gray-500 mt-0.5">Todo lo que va a salir solo. Puedes publicarlo ya o cancelarlo antes de que se publique.</p>
       </div>
 
       {error && (
@@ -75,7 +98,7 @@ export default function ProgramadosPage() {
       ) : items.length === 0 ? (
         <div className="px-5 py-16 text-center">
           <div className="text-4xl mb-2">🗓️</div>
-          <p className="text-sm text-gray-500">No tienes nada programado.</p>
+          <p className="text-sm text-gray-500">No hay nada programado.</p>
           <Link href="/create" className="inline-block mt-3 text-sm font-bold" style={{ color: "#f9b23b" }}>Crear contenido →</Link>
         </div>
       ) : (
@@ -91,6 +114,10 @@ export default function ProgramadosPage() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#eef5ff", color: "#1f5a96" }}>{p.cuenta}</span>
+                  <span className="text-[10px] uppercase tracking-wide text-gray-400">{redLabel(p.red)}</span>
+                  {!p.manual && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: "#f3f4f6", color: "#6b7280" }}>Automática</span>
+                  )}
                 </div>
                 <p className="text-xs font-semibold text-gray-700 mt-1 capitalize">{fechaLegible(p.publish_at)}</p>
                 <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{p.preview || "(sin texto)"}</p>
@@ -106,8 +133,14 @@ export default function ProgramadosPage() {
                       className="text-xs font-semibold px-3 py-1.5 rounded-lg text-gray-500">No</button>
                   </div>
                 ) : (
-                  <button onClick={() => setConfirmando(p.id)}
-                    className="mt-2 text-xs font-bold" style={{ color: "#dc2626" }}>Cancelar publicación</button>
+                  <div className="mt-2 flex items-center gap-3 flex-wrap">
+                    <button onClick={() => publicarAhora(p.id)} disabled={publicando === p.id}
+                      className="text-xs font-bold px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ backgroundColor: "#93bf30", color: "#0F0F0F" }}>
+                      {publicando === p.id ? "Publicando…" : "Publicar ahora"}
+                    </button>
+                    <button onClick={() => setConfirmando(p.id)}
+                      className="text-xs font-bold" style={{ color: "#dc2626" }}>Cancelar</button>
+                  </div>
                 )}
               </div>
             </div>

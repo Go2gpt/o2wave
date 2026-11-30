@@ -463,26 +463,6 @@ function PiezaPendiente({ p, onChanged, notify, cuentaEtiqueta }: { p: Post; onC
   );
 }
 
-function PiezaProgramada({ p, onChanged, notify }: { p: Post; onChanged: () => void; notify: Notify }) {
-  const [busy, setBusy] = useState(false);
-  const ahora = async () => {
-    setBusy(true);
-    const r = await publicarAhora(p.id);
-    setBusy(false);
-    avisarResultado(r, notify);
-    onChanged();
-  };
-  return (
-    <div className="py-2 flex items-center justify-between gap-3 first:pt-0 last:pb-0">
-      <span className="text-sm text-white/80 truncate">{p.texto.slice(0, 60)}…</span>
-      <div className="flex items-center gap-2 flex-shrink-0">
-        <span className="text-xs text-white/40">{p.red} · {fmt(p.publish_at)}</span>
-        <button onClick={ahora} disabled={busy} className={`${btn} text-[#0F0F0F]`} style={{ backgroundColor: "#93bf30" }}>{busy ? "…" : "Publicar ahora"}</button>
-      </div>
-    </div>
-  );
-}
-
 export default function AutopostView({ cuentas, pendientes, programados, historico, enabled }: {
   cuentas: Cuenta[]; pendientes: Post[]; programados: Post[]; historico: Post[]; enabled: boolean;
 }) {
@@ -529,14 +509,13 @@ export default function AutopostView({ cuentas, pendientes, programados, histori
             : <div className="space-y-3">{pendientes.map((p) => <PiezaPendiente key={p.id} p={p} onChanged={refresh} notify={notify} cuentaEtiqueta={cuentas.find((cc) => cc.id === p.cuenta_id)?.etiqueta || "—"} />)}</div>}
         </section>
 
-        {/* Programados (próximas 4 semanas) */}
+        {/* Programados → pantalla dedicada (vista única, con publicar/cancelar) */}
         <section className="mb-8">
           <h2 className="text-sm font-bold text-white/80 mb-3">Programados ({programados.length})</h2>
-          {programados.length === 0
-            ? <div className={`${card} text-white/50 text-sm`}>Nada programado.</div>
-            : <div className={`${card} divide-y divide-white/10`}>
-                {programados.map((p) => <PiezaProgramada key={p.id} p={p} onChanged={refresh} notify={notify} />)}
-              </div>}
+          <a href="/programados" className={`${card} flex items-center justify-between`}>
+            <span className="text-sm text-white/80">Ver y gestionar la cola de publicaciones programadas</span>
+            <span className="text-lg font-bold flex-shrink-0" style={{ color: "#f9b23b" }}>→</span>
+          </a>
         </section>
 
         {/* Histórico */}
