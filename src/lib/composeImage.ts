@@ -339,7 +339,7 @@ const BANNER_COLORS: Record<string, { bg: string; title: string; sub: string; or
   verde: { bg: "#357C39", title: "#FFFFFF", sub: "#E7F4D7", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#255C28", rule: "#CFE88F" },
   azul:  { bg: "#2B6FB2", title: "#F1F6FB", sub: "#CFE2F3", org: "#F1F6FB", pillBg: "#FFFFFF", pillText: "#1F5A96", rule: "#9FD0EE" },
   rosa:  { bg: "#B83576", title: "#FFFFFF", sub: "#FBE3EE", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#9A2D63", rule: "#F7C9DF" },
-  rojo:  { bg: "#C1272D", title: "#FFFFFF", sub: "#FDE2E3", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#8E1B1B", rule: "#F2B8BA" },
+  rojo:  { bg: "#E30613", title: "#FFFFFF", sub: "#FFFFFF", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#C00000", rule: "#FFC9CA" },
 };
 
 export interface BannerOptions {
