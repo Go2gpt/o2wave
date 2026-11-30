@@ -69,20 +69,45 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
   if (habilitado === null || habilitado === false) return null;
 
   const cuentaSel = cuentas?.find((c) => c.id === sel) || null;
-  const puedeProgramar = !esStory && !!cuentaSel?.ig_username && programables.has(cuentaSel.ig_username.toLowerCase());
+  const multi = (cuentas?.length ?? 0) >= 2;
+  const cuentasProgramables = (cuentas || []).filter((c) => c.ig_username && programables.has(c.ig_username.toLowerCase()));
+  const puedeProgramar = !esStory && (
+    sel === "ambas"
+      ? cuentasProgramables.length >= 2
+      : !!cuentaSel?.ig_username && programables.has(cuentaSel.ig_username.toLowerCase())
+  );
 
   const publicar = async () => {
     if (!sel) return;
     setPub(true); setRes(null);
     try {
-      const r = await fetch("/api/social/publicar", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cuenta_id: sel, texto, imagen_url: imagenUrl, red_social: redSocial, formato }),
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || "Error");
-      setRes({ tipo: "ok", msg: esStory ? "¡Story publicada!" : "¡Publicado!", url: d.url });
-      sonarPublicado();
+      const objetivos = sel === "ambas" ? (cuentas || []) : (cuentaSel ? [cuentaSel] : []);
+      if (objetivos.length === 0) throw new Error("Elige una cuenta.");
+      const ok: string[] = [];
+      const fallos: string[] = [];
+      let ultimaUrl: string | undefined;
+      for (const c of objetivos) {
+        const etiqueta = c.ig_username ? `@${c.ig_username}` : c.etiqueta;
+        try {
+          const r = await fetch("/api/social/publicar", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ cuenta_id: c.id, texto, imagen_url: imagenUrl, red_social: redSocial, formato }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || "Error");
+          ok.push(etiqueta); ultimaUrl = d.url || ultimaUrl;
+        } catch (err) {
+          fallos.push(`${etiqueta}: ${err instanceof Error ? err.message : "error"}`);
+        }
+      }
+      if (ok.length && !fallos.length) {
+        setRes({ tipo: "ok", msg: esStory ? "¡Story publicada!" : `¡Publicado en ${ok.join(", ")}!`, url: objetivos.length === 1 ? ultimaUrl : undefined });
+        sonarPublicado();
+      } else if (ok.length) {
+        setRes({ tipo: "error", msg: `Publicado en ${ok.join(", ")}. Falló: ${fallos.join(" · ")}` });
+      } else {
+        throw new Error(fallos.join(" · ") || "Error al publicar");
+      }
     } catch (e) {
       setRes({ tipo: "error", msg: e instanceof Error ? e.message : "Error al publicar" });
     } finally {
@@ -94,9 +119,12 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
     if (!sel || !fecha) return;
     setProg(true); setProgRes(null);
     try {
+      const body = sel === "ambas"
+        ? { ambas: true, fecha, texto, imagen_url: imagenUrl }
+        : { cuenta_social_id: sel, fecha, texto, imagen_url: imagenUrl };
       const r = await fetch("/api/autopost/programar", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cuenta_social_id: sel, fecha, texto, imagen_url: imagenUrl }),
+        body: JSON.stringify(body),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Error");
@@ -133,6 +161,7 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
             {/* Desplegable ÚNICO de cuenta (vale para publicar ahora y para programar). */}
             <select value={sel} onChange={(e) => { setSel(e.target.value); setRes(null); setProgRes(null); }}
               className="mt-2 w-full border-2 border-gray-100 rounded-xl px-3 py-2 text-sm font-medium bg-white focus:outline-none">
+              {multi && <option value="ambas">📣 Las dos cuentas</option>}
               {cuentas.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.ig_username ? `@${c.ig_username}` : c.etiqueta}{c.es_predeterminada ? " (predeterminada)" : ""}
