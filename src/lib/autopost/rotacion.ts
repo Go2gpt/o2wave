@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TipoPieza } from "@/lib/autopost/tipos";
+import type { BannerVariante } from "@/lib/composeImage";
 
 /**
  * Rotación canónica v2.1 (guía Marketing sección 2): ciclo de 8 semanas
@@ -19,19 +20,22 @@ export const CAUSAS_PROHIBIDAS = [
   "conflictos_internacionales", "casos_judiciales_polemicos", "salud_publica_polemica",
 ];
 
-export interface CicloEntry { tipo: TipoPieza; variante?: string }
+export interface CicloEntry { tipo: TipoPieza; variante?: string; color?: BannerVariante }
 export interface EstadoCiclo extends CicloEntry { semana: number; subIndex: number; subIndices: Record<string, number> }
 
 // Tabla exacta de la guía v2.1 sección 2 (semana 1..8).
+// `color`: color de marca del banner (solo aplica a los tipos banner: Dato y
+// Educativa). Fijo por posición → la parrilla tiene color y los banners nunca
+// salen dos iguales seguidos. Los tipos con foto IA ignoran este color.
 const CICLO: CicloEntry[] = [
-  { tipo: "piezaEducativa", variante: "B" },   // 1 — arranque suave con firma
-  { tipo: "piezaArquetipoONG" },               // 2 — Ana
-  { tipo: "piezaProducto" },                   // 3 — empuje comercial
-  { tipo: "piezaArquetipoEmpresa" },           // 4 — Carlos
-  { tipo: "piezaDato" },                       // 5 — ancla de autoridad
-  { tipo: "piezaArquetipoParticular" },        // 6 — María
-  { tipo: "piezaEducativa", variante: "B" },   // 7 — v2.1.1: variante A pospuesta → siempre B
-  { tipo: "piezaProducto" },                   // 8 — cierre comercial
+  { tipo: "piezaEducativa", variante: "B", color: "verde" },   // 1 — banner (verde)
+  { tipo: "piezaArquetipoONG", color: "lila" },                // 2 — Ana (foto)
+  { tipo: "piezaProducto", color: "naranja" },                 // 3 — empuje comercial (foto)
+  { tipo: "piezaArquetipoEmpresa", color: "azul" },            // 4 — Carlos (foto)
+  { tipo: "piezaDato", color: "azul" },                        // 5 — banner (azul)
+  { tipo: "piezaArquetipoParticular", color: "rosa" },         // 6 — María (foto)
+  { tipo: "piezaEducativa", variante: "B", color: "lila" },    // 7 — banner (lila)
+  { tipo: "piezaProducto", color: "naranja" },                 // 8 — cierre comercial (foto)
 ];
 
 function parseSub(raw: string | null | undefined): Record<string, number> {

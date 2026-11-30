@@ -430,7 +430,7 @@ async function crearPieza(
   try {
     let buffer: Buffer | null = null;
     if (TIPOS_BANNER.has(entry.tipo)) {
-      buffer = await generarBanner(pieza.texto, entry.tipo);
+      buffer = await generarBanner(pieza.texto, entry.tipo, { variante: entry.color });
     }
     if (!buffer) { // resto de tipos, o fallback si el banner falla
       const gen = await generarImagenIA(pieza.img, "4:5"); // 1080×1350: óptimo IG feed + FB cross-post (Sebas 04-ago)
