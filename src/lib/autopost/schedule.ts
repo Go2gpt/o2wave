@@ -50,6 +50,16 @@ export function proximaPublicacion(franjas: FranjaHoraria[] | null | undefined, 
   return (mejor || madridToUtc(desde.getUTCFullYear(), desde.getUTCMonth(), desde.getUTCDate() + 1, 10, 0)).toISOString();
 }
 
+/**
+ * Instante UTC (ISO) para una fecha 'YYYY-MM-DD' a una hora de pared de Madrid
+ * (por defecto 08:00, respetando DST). Para programación manual "elige el día".
+ */
+export function publishAtEnDia(fecha: string, hora = "08:00"): string {
+  const [y, mo, d] = fecha.split("-").map((n) => parseInt(n, 10));
+  const [hh, mm] = (hora || "08:00").split(":").map((n) => parseInt(n, 10));
+  return madridToUtc(y, mo - 1, d, hh, mm).toISOString();
+}
+
 /** Semáforo del token según su caducidad (null = permanente/System User → verde). */
 export function estadoToken(expiraAt: string | null): "verde" | "amarillo" | "rojo" {
   if (!expiraAt) return "verde";
