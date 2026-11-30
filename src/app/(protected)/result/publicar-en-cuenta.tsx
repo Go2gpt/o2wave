@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { sonarPublicado } from "@/lib/sonido";
 
 interface CuentaOpt {
@@ -22,6 +23,7 @@ function ymd(d: Date): string {
 export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato }: {
   redSocial: string; texto: string; imagenUrl: string | null; formato?: string | null;
 }) {
+  const router = useRouter();
   const soportado = redSocial === "Instagram" || redSocial === "Facebook";
   const esStory = formato === "Story 9:16";
   const [habilitado, setHabilitado] = useState<boolean | null>(null);
@@ -103,6 +105,7 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
       if (ok.length && !fallos.length) {
         setRes({ tipo: "ok", msg: esStory ? "¡Story publicada!" : `¡Publicado en ${ok.join(", ")}!`, url: objetivos.length === 1 ? ultimaUrl : undefined });
         sonarPublicado();
+        setTimeout(() => router.push("/dashboard"), 1200);
       } else if (ok.length) {
         setRes({ tipo: "error", msg: `Publicado en ${ok.join(", ")}. Falló: ${fallos.join(" · ")}` });
       } else {
@@ -130,6 +133,7 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
       if (!r.ok) throw new Error(d.error || "Error");
       const f = new Date(`${fecha}T08:00:00`);
       setProgRes({ tipo: "ok", msg: `Programado para el ${f.toLocaleDateString("es-ES", { day: "numeric", month: "long" })} a las 08:00 en ${d.cuenta}` });
+      setTimeout(() => router.push("/programados"), 1200);
     } catch (e) {
       setProgRes({ tipo: "error", msg: e instanceof Error ? e.message : "Error al programar" });
     } finally {
@@ -216,6 +220,7 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
                     {progRes.tipo === "ok" ? `✓ ${progRes.msg}` : `⚠️ ${progRes.msg}`}
                   </div>
                 )}
+                <Link href="/programados" className="mt-2 inline-block text-xs font-bold" style={{ color: "#1f5a96" }}>Ver / cancelar programados →</Link>
               </>
             )}
           </>

@@ -278,6 +278,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
             )}
             <span className="text-lg font-bold flex-shrink-0" style={{ color: "#f9b23b" }}>→</span>
           </Link>
+          <Link href="/programados"
+            className="mt-2 rounded-2xl p-3.5 flex items-center gap-3 transition-all active:scale-[0.98] bg-white shadow-sm"
+            style={{ display: "flex", border: "1px solid #e5e7eb" }}>
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center text-xl flex-shrink-0"
+              style={{ backgroundColor: "#eef5ff" }}>
+              🗓️
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-gray-900">Programados</p>
+              <p className="text-xs text-gray-500">Posts en cola · cancela antes de que salgan</p>
+            </div>
+            <span className="text-lg font-bold flex-shrink-0" style={{ color: "#1f5a96" }}>→</span>
+          </Link>
         </div>
       )}
 
