@@ -153,7 +153,7 @@ function CreateInner() {
   const [estiloImagen, setEstiloImagen] = useState<"foto" | "banner">("foto");
   const [bannerCategoria, setBannerCategoria] = useState("Buenas noticias");
   const [bannerSeccion, setBannerSeccion] = useState("");
-  const [bannerColor, setBannerColor] = useState<"dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa">("dark");
+  const [bannerColor, setBannerColor] = useState<"dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" | "rojo">("dark");
 
   // Foto propia (opcional): si la sube, nos saltamos la generación IA.
   const elegirFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -538,6 +538,7 @@ function CreateInner() {
                       ["verde", "🟢 Verde"],
                       ["azul", "🔵 Azul"],
                       ["rosa", "🩷 Rosa"],
+                      ["rojo", "🔴 Rojo"],
                     ] as const).map(([val, lbl]) => {
                       const activo = bannerColor === val;
                       return (
@@ -549,7 +550,7 @@ function CreateInner() {
                       );
                     })}
                   </div>
-                  <p className="text-[11px] text-gray-400 mt-1.5 leading-snug">Naranja = genérico/corporativo · Lila = mujer · Verde = naturaleza · Azul = salud · Rosa = diversidad</p>
+                  <p className="text-[11px] text-gray-400 mt-1.5 leading-snug">Naranja = genérico/corporativo · Lila = mujer · Verde = naturaleza · Azul = salud · Rosa = diversidad · Rojo = VIH/sida</p>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug">El banner usa el titular generado y la primera frase del texto, con el nombre de tu organización al pie.</p>
               </div>

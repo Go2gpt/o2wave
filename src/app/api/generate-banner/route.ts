@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   };
   if (!titulo || !titulo.trim()) return NextResponse.json({ error: "Falta el título" }, { status: 400 });
 
-  const VARIANTES = ["dark", "light", "naranja", "lila", "verde", "azul", "rosa"] as const;
+  const VARIANTES = ["dark", "light", "naranja", "lila", "verde", "azul", "rosa", "rojo"] as const;
   const varianteValida = (VARIANTES as readonly string[]).includes(variante ?? "")
     ? (variante as (typeof VARIANTES)[number]) : "dark";
 

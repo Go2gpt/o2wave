@@ -15,7 +15,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
 
   const body = await request.json().catch(() => ({})) as { formato?: string; variante?: string };
   const formato = body.formato === "banner" || body.formato === "foto" ? body.formato : undefined;
-  const VARIANTES = ["dark", "light", "naranja", "lila", "verde", "azul", "rosa"] as const;
+  const VARIANTES = ["dark", "light", "naranja", "lila", "verde", "azul", "rosa", "rojo"] as const;
   const variante = (VARIANTES as readonly string[]).includes(body.variante ?? "")
     ? (body.variante as (typeof VARIANTES)[number]) : undefined;
 

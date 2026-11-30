@@ -327,7 +327,7 @@ export async function overlayReelPNG({
 // cromática en la parrilla. Convención temática de Go2 (Sebas, 29/11/2026):
 //   naranja = genérico / corporativo · lila = mujer (8M) · verde = naturaleza
 //   azul = salud · rosa = diversidad
-export type BannerVariante = "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa";
+export type BannerVariante = "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" | "rojo";
 
 const BANNER_COLORS: Record<string, { bg: string; title: string; sub: string; org: string; pillBg: string; pillText: string; rule: string }> = {
   dark:  { bg: "#101010", title: "#f4efe2", sub: "#f6c56a", org: "#f4efe2", pillBg: "#93bf30", pillText: "#22330a", rule: "#f9b23b" },
@@ -339,6 +339,7 @@ const BANNER_COLORS: Record<string, { bg: string; title: string; sub: string; or
   verde: { bg: "#357C39", title: "#FFFFFF", sub: "#E7F4D7", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#255C28", rule: "#CFE88F" },
   azul:  { bg: "#2B6FB2", title: "#F1F6FB", sub: "#CFE2F3", org: "#F1F6FB", pillBg: "#FFFFFF", pillText: "#1F5A96", rule: "#9FD0EE" },
   rosa:  { bg: "#B83576", title: "#FFFFFF", sub: "#FBE3EE", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#9A2D63", rule: "#F7C9DF" },
+  rojo:  { bg: "#C1272D", title: "#FFFFFF", sub: "#FDE2E3", org: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#8E1B1B", rule: "#F2B8BA" },
 };
 
 export interface BannerOptions {

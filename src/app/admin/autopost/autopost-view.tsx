@@ -364,7 +364,7 @@ function PiezaPendiente({ p, onChanged, notify, cuentaEtiqueta }: { p: Post; onC
   };
   // Regenera la imagen. Sin opts → tipo automático. Con {formato,variante} el admin
   // elige a mano foto o banner claro/oscuro (con su texto y diseño), y luego publica.
-  const regenerar = async (opts?: { formato?: "foto" | "banner"; variante?: "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" }) => {
+  const regenerar = async (opts?: { formato?: "foto" | "banner"; variante?: "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" | "rojo" }) => {
     setRegenerando(true);
     try {
       const res = await fetch(`/api/admin/autopost/posts/${p.id}/regenerate-image`, {
@@ -395,6 +395,7 @@ function PiezaPendiente({ p, onChanged, notify, cuentaEtiqueta }: { p: Post; onC
       <button onClick={() => regenerar({ formato: "banner", variante: "verde" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🟢 Verde (naturaleza)</button>
       <button onClick={() => regenerar({ formato: "banner", variante: "azul" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🔵 Azul (salud)</button>
       <button onClick={() => regenerar({ formato: "banner", variante: "rosa" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🩷 Rosa (diversidad)</button>
+      <button onClick={() => regenerar({ formato: "banner", variante: "rojo" })} disabled={busy || regenerando} className={`${btn} border border-white/15 text-white/90`}>🔴 Rojo (VIH/sida)</button>
       <button onClick={() => accion("rechazar")} disabled={busy || regenerando} className={`${btn} border border-white/15 text-red-300`}>Rechazar</button>
     </>
   );

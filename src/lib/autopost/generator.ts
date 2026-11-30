@@ -272,7 +272,7 @@ Responde SOLO con JSON válido: {"titulo": "...", "subtitulo": "..."}`;
 
 /** Genera el banner tipográfico (4:5) de una pieza. `opts.variante` fuerza claro/
  * oscuro (si no, alterna); `opts.pill` sobreescribe la etiqueta. null si falla. */
-async function generarBanner(caption: string, tipo: string, opts?: { variante?: "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa"; pill?: string }): Promise<Buffer | null> {
+async function generarBanner(caption: string, tipo: string, opts?: { variante?: "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" | "rojo"; pill?: string }): Promise<Buffer | null> {
   try {
     const { titulo, subtitulo } = await bannerCampos(caption, tipo);
     if (!titulo) return null;
@@ -293,7 +293,7 @@ async function generarBanner(caption: string, tipo: string, opts?: { variante?: 
  */
 export async function regenerarImagenAutopost(
   admin: SupabaseClient, cuentaId: string, texto: string, tipo?: string,
-  opts?: { formato?: "foto" | "banner"; variante?: "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" },
+  opts?: { formato?: "foto" | "banner"; variante?: "dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa" | "rojo" },
 ): Promise<{ url: string } | { error: string }> {
   try {
     const formato = opts?.formato;
