@@ -23,10 +23,14 @@ export async function POST(request: Request) {
   };
   if (!titulo || !titulo.trim()) return NextResponse.json({ error: "Falta el título" }, { status: 400 });
 
+  const VARIANTES = ["dark", "light", "naranja", "lila", "verde", "azul", "rosa"] as const;
+  const varianteValida = (VARIANTES as readonly string[]).includes(variante ?? "")
+    ? (variante as (typeof VARIANTES)[number]) : "dark";
+
   try {
     const png = await bannerMarca({
       aspectRatio: aspectPorRed(red || "Instagram"),
-      variante: variante === "light" ? "light" : "dark",
+      variante: varianteValida,
       pill: (pill || "").trim(),
       titulo: titulo.trim(),
       subtitulo: (subtitulo || "").trim() || null,

@@ -153,7 +153,7 @@ function CreateInner() {
   const [estiloImagen, setEstiloImagen] = useState<"foto" | "banner">("foto");
   const [bannerCategoria, setBannerCategoria] = useState("Buenas noticias");
   const [bannerSeccion, setBannerSeccion] = useState("");
-  const [bannerColor, setBannerColor] = useState<"dark" | "light">("dark");
+  const [bannerColor, setBannerColor] = useState<"dark" | "light" | "naranja" | "lila" | "verde" | "azul" | "rosa">("dark");
 
   // Foto propia (opcional): si la sube, nos saltamos la generación IA.
   const elegirFoto = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -529,18 +529,27 @@ function CreateInner() {
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">Color de fondo</label>
-                  <div className="flex gap-2">
-                    {([["dark", "Oscuro"], ["light", "Claro"]] as const).map(([val, lbl]) => {
+                  <div className="flex flex-wrap gap-2">
+                    {([
+                      ["dark", "Oscuro"],
+                      ["light", "Claro"],
+                      ["naranja", "🟠 Naranja"],
+                      ["lila", "🟣 Lila"],
+                      ["verde", "🟢 Verde"],
+                      ["azul", "🔵 Azul"],
+                      ["rosa", "🩷 Rosa"],
+                    ] as const).map(([val, lbl]) => {
                       const activo = bannerColor === val;
                       return (
                         <button key={val} type="button" onClick={() => setBannerColor(val)}
-                          className="flex-1 py-2 rounded-xl border-2 text-sm font-semibold transition-all"
+                          className="px-3.5 py-2 rounded-xl border-2 text-sm font-semibold transition-all"
                           style={activo ? { borderColor: "#f9b23b", backgroundColor: "#fff8ef", color: "#f9b23b" } : { borderColor: "#e5e7eb", color: "#9ca3af" }}>
                           {lbl}
                         </button>
                       );
                     })}
                   </div>
+                  <p className="text-[11px] text-gray-400 mt-1.5 leading-snug">Naranja = genérico/corporativo · Lila = mujer · Verde = naturaleza · Azul = salud · Rosa = diversidad</p>
                 </div>
                 <p className="text-[11px] text-gray-400 leading-snug">El banner usa el titular generado y la primera frase del texto, con el nombre de tu organización al pie.</p>
               </div>
