@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from "react";
 import PublicarEnCuenta from "./publicar-en-cuenta";
-import ProgramarPublicacion from "./programar-publicacion";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense } from "react";
 import Link from "next/link";
@@ -595,8 +594,6 @@ function ResultContent() {
           </div>
 
           <PublicarEnCuenta redSocial={post.red_social} texto={post.texto || ""} imagenUrl={post.imagen_url ?? null} formato={post.formato} />
-
-          <ProgramarPublicacion redSocial={post.red_social} texto={post.texto || ""} imagenUrl={post.imagen_url ?? null} />
 
           {/* Caso B: soporta texto pero no archivos → sugerir descargar para compartir */}
           {!canShareFiles && canShareText && (

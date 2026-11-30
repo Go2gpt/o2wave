@@ -11,9 +11,14 @@ interface CuentaOpt {
   es_predeterminada: boolean;
 }
 
-// Publica el post directamente (server-side) en la cuenta conectada elegida.
-// Solo para Instagram/Facebook (el resto va por Compartir nativo). Se auto-oculta
-// si la red no aplica.
+function ymd(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// Publica (ahora) o PROGRAMA (día elegido, 08:00) en la cuenta conectada elegida.
+// Una sola selección de cuenta para ambas acciones. "Programar" solo aparece si la
+// cuenta seleccionada tiene auto-publicación configurada (cuenta de autopost).
+// Solo Instagram/Facebook (el resto va por Compartir nativo).
 export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato }: {
   redSocial: string; texto: string; imagenUrl: string | null; formato?: string | null;
 }) {
@@ -24,6 +29,14 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
   const [sel, setSel] = useState("");
   const [pub, setPub] = useState(false);
   const [res, setRes] = useState<{ tipo: "ok" | "error"; msg: string; url?: string } | null>(null);
+
+  // Programación
+  const [programables, setProgramables] = useState<Set<string>>(new Set()); // ig_username (minúsculas) con auto-publicación
+  const [modo, setModo] = useState<"ahora" | "programar">("ahora");
+  const manana = new Date(); manana.setDate(manana.getDate() + 1);
+  const [fecha, setFecha] = useState(ymd(manana));
+  const [prog, setProg] = useState(false);
+  const [progRes, setProgRes] = useState<{ tipo: "ok" | "error"; msg: string } | null>(null);
 
   useEffect(() => {
     if (!soportado) return;
@@ -37,13 +50,26 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
         if (def) setSel(def.id);
       })
       .catch(() => { setHabilitado(false); setCuentas([]); });
+    // Cuentas que admiten programación (auto-publicación). 403/err → conjunto vacío.
+    fetch("/api/autopost/programar")
+      .then((r) => (r.ok ? r.json() : { cuentas: [] }))
+      .then((d: { cuentas?: { ig_username?: string | null; tiene_ig?: boolean }[] }) => {
+        const set = new Set<string>(
+          (d.cuentas || [])
+            .filter((c) => c.tiene_ig && c.ig_username)
+            .map((c) => String(c.ig_username).toLowerCase()),
+        );
+        setProgramables(set);
+      })
+      .catch(() => { /* sin programación */ });
   }, [soportado]);
 
   if (!soportado) return null;
-  // Stories: solo por Instagram (la API de Stories de Facebook es aparte).
   if (esStory && redSocial !== "Instagram") return null;
-  // Función no abierta para este usuario (App Review pendiente) → no mostrar nada.
   if (habilitado === null || habilitado === false) return null;
+
+  const cuentaSel = cuentas?.find((c) => c.id === sel) || null;
+  const puedeProgramar = !esStory && !!cuentaSel?.ig_username && programables.has(cuentaSel.ig_username.toLowerCase());
 
   const publicar = async () => {
     if (!sel) return;
@@ -56,13 +82,36 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Error");
       setRes({ tipo: "ok", msg: esStory ? "¡Story publicada!" : "¡Publicado!", url: d.url });
-      sonarPublicado(); // sonido "✓ publicado" + vibración (identidad sonora)
+      sonarPublicado();
     } catch (e) {
       setRes({ tipo: "error", msg: e instanceof Error ? e.message : "Error al publicar" });
     } finally {
       setPub(false);
     }
   };
+
+  const programar = async () => {
+    if (!sel || !fecha) return;
+    setProg(true); setProgRes(null);
+    try {
+      const r = await fetch("/api/autopost/programar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cuenta_social_id: sel, fecha, texto, imagen_url: imagenUrl }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Error");
+      const f = new Date(`${fecha}T08:00:00`);
+      setProgRes({ tipo: "ok", msg: `Programado para el ${f.toLocaleDateString("es-ES", { day: "numeric", month: "long" })} a las 08:00 en ${d.cuenta}` });
+    } catch (e) {
+      setProgRes({ tipo: "error", msg: e instanceof Error ? e.message : "Error al programar" });
+    } finally {
+      setProg(false);
+    }
+  };
+
+  const tab = (activo: boolean): React.CSSProperties => activo
+    ? { backgroundColor: "#fff", color: "#b9791a", boxShadow: "0 1px 2px rgba(0,0,0,.08)" }
+    : { backgroundColor: "transparent", color: "#9a7b4f" };
 
   return (
     <div className="px-4 pt-1 pb-3">
@@ -81,7 +130,8 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
           </p>
         ) : (
           <>
-            <select value={sel} onChange={(e) => setSel(e.target.value)}
+            {/* Desplegable ÚNICO de cuenta (vale para publicar ahora y para programar). */}
+            <select value={sel} onChange={(e) => { setSel(e.target.value); setRes(null); setProgRes(null); }}
               className="mt-2 w-full border-2 border-gray-100 rounded-xl px-3 py-2 text-sm font-medium bg-white focus:outline-none">
               {cuentas.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -89,20 +139,57 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
                 </option>
               ))}
             </select>
-            <button onClick={publicar} disabled={pub || !sel}
-              className="mt-2 w-full py-2.5 rounded-xl font-bold text-white text-sm active:scale-[0.98] transition-all disabled:opacity-50"
-              style={{ backgroundColor: "#f9b23b" }}>
-              {pub ? "Publicando…" : (esStory ? "Publicar story" : `Publicar en ${redSocial}`)}
-            </button>
+
+            {/* Conmutador Ahora / Programar (solo si la cuenta admite auto-publicación). */}
+            {puedeProgramar && (
+              <div className="mt-2 flex gap-1 p-1 rounded-xl" style={{ backgroundColor: "#f3e7d2" }}>
+                <button type="button" onClick={() => setModo("ahora")}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-bold transition-all" style={tab(modo === "ahora")}>
+                  Publicar ahora
+                </button>
+                <button type="button" onClick={() => setModo("programar")}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-bold transition-all" style={tab(modo === "programar")}>
+                  🗓️ Programar un día
+                </button>
+              </div>
+            )}
+
+            {(!puedeProgramar || modo === "ahora") ? (
+              <>
+                <button onClick={publicar} disabled={pub || !sel}
+                  className="mt-2 w-full py-2.5 rounded-xl font-bold text-white text-sm active:scale-[0.98] transition-all disabled:opacity-50"
+                  style={{ backgroundColor: "#f9b23b" }}>
+                  {pub ? "Publicando…" : (esStory ? "Publicar story" : `Publicar en ${redSocial}`)}
+                </button>
+                {res && (
+                  <div className="mt-2 text-sm font-medium" style={{ color: res.tipo === "ok" ? "#3f6212" : "#b91c1c" }}>
+                    {res.tipo === "ok"
+                      ? <><span style={{ display: "inline-block", animation: "o2pop .45s cubic-bezier(.2,1.4,.4,1)" }}>✓</span> {res.msg}</>
+                      : `⚠️ ${res.msg}`}
+                    {res.url && <> · <a href={res.url} target="_blank" rel="noopener" className="underline">ver publicación</a></>}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="text-[11px] text-gray-500 mt-2 leading-snug">Se publica sola a las <b>08:00</b> del día que elijas.</p>
+                <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-2 mb-1">Día</label>
+                <input type="date" value={fecha} min={ymd(new Date())} onChange={(e) => setFecha(e.target.value)}
+                  className="w-full border-2 border-gray-100 rounded-xl px-3 py-2 text-sm font-medium bg-white focus:outline-none" />
+                <button onClick={programar} disabled={prog || !sel || !fecha || !imagenUrl}
+                  className="mt-2 w-full py-2.5 rounded-xl font-bold text-white text-sm active:scale-[0.98] transition-all disabled:opacity-50"
+                  style={{ backgroundColor: "#2B6FB2" }}>
+                  {prog ? "Programando…" : "Programar a las 08:00"}
+                </button>
+                {!imagenUrl && <p className="text-[11px] mt-1" style={{ color: "#b45309" }}>Instagram necesita una imagen para programar.</p>}
+                {progRes && (
+                  <div className="mt-2 text-sm font-medium" style={{ color: progRes.tipo === "ok" ? "#1f5a96" : "#b91c1c" }}>
+                    {progRes.tipo === "ok" ? `✓ ${progRes.msg}` : `⚠️ ${progRes.msg}`}
+                  </div>
+                )}
+              </>
+            )}
           </>
-        )}
-        {res && (
-          <div className="mt-2 text-sm font-medium" style={{ color: res.tipo === "ok" ? "#3f6212" : "#b91c1c" }}>
-            {res.tipo === "ok"
-              ? <><span style={{ display: "inline-block", animation: "o2pop .45s cubic-bezier(.2,1.4,.4,1)" }}>✓</span> {res.msg}</>
-              : `⚠️ ${res.msg}`}
-            {res.url && <> · <a href={res.url} target="_blank" rel="noopener" className="underline">ver publicación</a></>}
-          </div>
         )}
         <style>{`@keyframes o2pop{0%{transform:scale(0);opacity:0}60%{transform:scale(1.3)}100%{transform:scale(1);opacity:1}}`}</style>
       </div>
