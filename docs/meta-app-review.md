@@ -3,6 +3,30 @@
 Objetivo: obtener **Acceso Avanzado (Advanced Access)** a los permisos que permiten a un
 usuario conectar SU cuenta de Instagram/Facebook y publicar desde o2Wave.
 
+> ## 🔴 ESTADO REAL (actualizado 01/12/2026) — leer esto primero
+>
+> La app (**"o2Wave Publisher - Interno"**, App ID `1371776674871537`) **YA se envió a
+> revisión dos veces (3 oct y 18 oct 2026) y las dos fueron RECHAZADAS**. No estaba "sin
+> enviar": estaba rechazada.
+>
+> **Qué está APROBADO/renovado:** `instagram_content_publish`, `instagram_basic`,
+> `public_profile`. → La publicación a Instagram **ya funciona** a nivel de permisos.
+>
+> **Qué está RECHAZADO (lo único pendiente):** `pages_show_list` y `pages_read_engagement`.
+>
+> **Motivo del rechazo (de los dos): EL VÍDEO, no el código.** El revisor no pudo confirmar,
+> *dentro de la app*, (a) la lista de Páginas que administra el usuario con su **nombre + ID**,
+> (b) la **selección de una** Página, y (c) la **lectura de contenido** de esa Página. El flujo
+> antiguo conectaba todas las Páginas en silencio (server-side) → no había nada que ver en la UI.
+>
+> **Arreglo (01/12/2026):** nueva pantalla **`/perfil/conectar`** (selección de Página con ID +
+> tarjeta de "contenido de la Página" que lee identidad + última publicación). Migración
+> `meta_oauth_pending` aplicada en prod. Desplegado. Vídeo nuevo grabado (`~/Desktop/
+> o2wave-demo-meta.mp4`). **Pendiente:** reenviar SOLO `pages_show_list` + `pages_read_engagement`
+> con el vídeo nuevo y la nota de que la publicación es **server-to-server**.
+>
+> Cuando se apruebe: `PUBLICACION_DIRECTA_ABIERTA=true` en Vercel (sección 6).
+
 > ⚠️ Los textos que se pegan EN EL PANEL DE META van **en inglés** (los revisores son
 > internacionales). Abajo tienes cada texto listo para copiar. Las explicaciones para ti
 > van en español.

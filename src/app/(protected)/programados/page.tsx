@@ -7,6 +7,7 @@ import Spinner from "@/components/ui/Spinner";
 
 interface Programado {
   id: string;
+  source: "user" | "autopost"; // de qué cola viene (define cómo se cancela/publica)
   publish_at: string;
   imagen_url: string | null;
   cuenta: string;
@@ -38,18 +39,27 @@ export default function ProgramadosPage() {
   const [publicando, setPublicando] = useState<string | null>(null);
 
   const cargar = () => {
-    fetch("/api/autopost/programados")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("No autorizado"))))
-      .then((d) => setItems(d.programados || []))
+    // Cola del usuario (user_scheduled_posts) + cola de autopost de Go2 (solo
+    // admin; 403 para el resto → se ignora). Se mezclan y ordenan por fecha.
+    Promise.all([
+      fetch("/api/social/programados").then((r) => (r.ok ? r.json() : { programados: [] })).catch(() => ({ programados: [] })),
+      fetch("/api/autopost/programados").then((r) => (r.ok ? r.json() : { programados: [] })).catch(() => ({ programados: [] })),
+    ])
+      .then(([u, a]) => {
+        const user: Programado[] = (u.programados || []).map((p: Programado) => ({ ...p, source: "user" as const }));
+        const auto: Programado[] = (a.programados || []).map((p: Programado) => ({ ...p, source: "autopost" as const }));
+        setItems([...user, ...auto].sort((x, y) => x.publish_at.localeCompare(y.publish_at)));
+      })
       .catch(() => { setItems([]); setError("No se pudo cargar la cola (¿sesión caducada?)."); });
   };
 
   useEffect(() => { cargar(); }, []);
 
-  const cancelar = async (id: string) => {
+  const cancelar = async (id: string, source: "user" | "autopost") => {
     setCancelando(id); setError("");
     try {
-      const r = await fetch("/api/autopost/programados", {
+      const url = source === "user" ? "/api/social/programados" : "/api/autopost/programados";
+      const r = await fetch(url, {
         method: "DELETE", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id }),
       });
@@ -63,10 +73,14 @@ export default function ProgramadosPage() {
     }
   };
 
-  const publicarAhora = async (id: string) => {
+  const publicarAhora = async (id: string, source: "user" | "autopost") => {
     setPublicando(id); setError("");
     try {
-      const r = await fetch(`/api/admin/autopost/posts/${id}/publish-now`, { method: "POST" });
+      const r = source === "user"
+        ? await fetch("/api/social/programados", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
+          })
+        : await fetch(`/api/admin/autopost/posts/${id}/publish-now`, { method: "POST" });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.error) throw new Error(d.error || "No se pudo publicar");
       setItems((prev) => (prev ? prev.filter((p) => p.id !== id) : prev));
@@ -125,7 +139,7 @@ export default function ProgramadosPage() {
                 {confirmando === p.id ? (
                   <div className="mt-2 flex items-center gap-2">
                     <span className="text-xs text-gray-600">¿Seguro?</span>
-                    <button onClick={() => cancelar(p.id)} disabled={cancelando === p.id}
+                    <button onClick={() => cancelar(p.id, p.source)} disabled={cancelando === p.id}
                       className="text-xs font-bold px-3 py-1.5 rounded-lg text-white disabled:opacity-50" style={{ backgroundColor: "#dc2626" }}>
                       {cancelando === p.id ? "Cancelando…" : "Sí, cancelar"}
                     </button>
@@ -134,7 +148,7 @@ export default function ProgramadosPage() {
                   </div>
                 ) : (
                   <div className="mt-2 flex items-center gap-3 flex-wrap">
-                    <button onClick={() => publicarAhora(p.id)} disabled={publicando === p.id}
+                    <button onClick={() => publicarAhora(p.id, p.source)} disabled={publicando === p.id}
                       className="text-xs font-bold px-3 py-1.5 rounded-lg disabled:opacity-50" style={{ backgroundColor: "#93bf30", color: "#0F0F0F" }}>
                       {publicando === p.id ? "Publicando…" : "Publicar ahora"}
                     </button>

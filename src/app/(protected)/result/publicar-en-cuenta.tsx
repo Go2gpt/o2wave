@@ -33,7 +33,6 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
   const [res, setRes] = useState<{ tipo: "ok" | "error"; msg: string; url?: string } | null>(null);
 
   // Programación
-  const [programables, setProgramables] = useState<Set<string>>(new Set()); // ig_username (minúsculas) con auto-publicación
   const [modo, setModo] = useState<"ahora" | "programar">("ahora");
   const manana = new Date(); manana.setDate(manana.getDate() + 1);
   const [fecha, setFecha] = useState(ymd(manana));
@@ -52,18 +51,6 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
         if (def) setSel(def.id);
       })
       .catch(() => { setHabilitado(false); setCuentas([]); });
-    // Cuentas que admiten programación (auto-publicación). 403/err → conjunto vacío.
-    fetch("/api/autopost/programar")
-      .then((r) => (r.ok ? r.json() : { cuentas: [] }))
-      .then((d: { cuentas?: { ig_username?: string | null; tiene_ig?: boolean }[] }) => {
-        const set = new Set<string>(
-          (d.cuentas || [])
-            .filter((c) => c.tiene_ig && c.ig_username)
-            .map((c) => String(c.ig_username).toLowerCase()),
-        );
-        setProgramables(set);
-      })
-      .catch(() => { /* sin programación */ });
   }, [soportado]);
 
   if (!soportado) return null;
@@ -72,11 +59,12 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
 
   const cuentaSel = cuentas?.find((c) => c.id === sel) || null;
   const multi = (cuentas?.length ?? 0) >= 2;
-  const cuentasProgramables = (cuentas || []).filter((c) => c.ig_username && programables.has(c.ig_username.toLowerCase()));
+  // Se puede programar cualquier cuenta conectada con Instagram vinculado.
+  const cuentasProgramables = (cuentas || []).filter((c) => !!c.ig_username);
   const puedeProgramar = !esStory && (
     sel === "ambas"
       ? cuentasProgramables.length >= 2
-      : !!cuentaSel?.ig_username && programables.has(cuentaSel.ig_username.toLowerCase())
+      : !!cuentaSel?.ig_username
   );
 
   const publicar = async () => {
@@ -125,7 +113,7 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
       const body = sel === "ambas"
         ? { ambas: true, fecha, texto, imagen_url: imagenUrl }
         : { cuenta_social_id: sel, fecha, texto, imagen_url: imagenUrl };
-      const r = await fetch("/api/autopost/programar", {
+      const r = await fetch("/api/social/programar", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
