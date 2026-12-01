@@ -84,15 +84,18 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// Flujo de USUARIO: guarda las Páginas conectadas (con su IG vinculado y page
-// token cifrado) en user_social_accounts para el usuario en sesión. La primera
-// cuenta del usuario queda como predeterminada. Redirige a /perfil.
+// Flujo de USUARIO: NO conecta las Páginas todavía. Guarda la lista que trae
+// /me/accounts (con su page token CIFRADO) en meta_oauth_pending y lleva al
+// usuario a /perfil/conectar, donde VE la lista de Páginas (nombre + ID), elige
+// UNA y ve su contenido antes de conectarla. Así el App Review de Meta puede
+// confirmar pages_show_list y pages_read_engagement dentro de la propia app.
 async function handleUserCallback(request: NextRequest): Promise<NextResponse> {
   const clear = (res: NextResponse) => {
     res.cookies.set("meta_oauth_state", "", { path: "/", maxAge: 0 });
     res.cookies.set("meta_oauth_flow", "", { path: "/", maxAge: 0 });
     return res;
   };
+  const conectar = (qs: string) => NextResponse.redirect(`${SITE_URL}/perfil/conectar?${qs}`);
 
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -119,40 +122,23 @@ async function handleUserCallback(request: NextRequest): Promise<NextResponse> {
     const expira = longLived ? null : new Date(Date.now() + 60 * 60 * 1000).toISOString();
     const admin = createAdminClient();
 
-    // Si el usuario aún no tiene cuentas, la primera nueva será la predeterminada.
-    const { count } = await admin.from("user_social_accounts")
-      .select("id", { count: "exact", head: true }).eq("user_id", user.id);
-    let sinDefault = (count ?? 0) === 0;
-    let guardadas = 0;
+    // Guarda las Páginas como PENDIENTES (token cifrado), una fila por usuario
+    // (se reemplaza en cada OAuth). La conexión real ocurre al elegir en la UI.
+    const pendientes = paginas.map((p) => ({
+      fb_page_id: p.fb_page_id,
+      fb_page_nombre: p.fb_page_nombre,
+      ig_user_id: p.ig_user_id,
+      ig_username: p.ig_username,
+      token_cifrado: cifrarToken(p.page_token),
+      token_expira_at: expira,
+    }));
 
-    for (const p of paginas) {
-      const fila = {
-        user_id: user.id,
-        etiqueta: p.ig_username || p.fb_page_nombre,
-        red: "meta",
-        fb_page_id: p.fb_page_id,
-        fb_page_nombre: p.fb_page_nombre,
-        ig_user_id: p.ig_user_id,
-        ig_username: p.ig_username,
-        token_cifrado: cifrarToken(p.page_token),
-        token_expira_at: expira,
-        activo: true,
-        updated_at: new Date().toISOString(),
-      };
-      const { data: existe } = await admin.from("user_social_accounts")
-        .select("id").eq("user_id", user.id).eq("fb_page_id", p.fb_page_id).maybeSingle();
-      if (existe) {
-        const { error } = await admin.from("user_social_accounts").update(fila).eq("id", existe.id);
-        if (error) { console.error("user social update:", error.message); continue; }
-      } else {
-        const { error } = await admin.from("user_social_accounts").insert({ ...fila, es_predeterminada: sinDefault });
-        if (error) { console.error("user social insert:", error.message); continue; }
-        if (sinDefault) sinDefault = false;
-      }
-      guardadas++;
-    }
+    const { error } = await admin.from("meta_oauth_pending")
+      .upsert({ user_id: user.id, paginas: pendientes, created_at: new Date().toISOString() },
+        { onConflict: "user_id" });
+    if (error) { console.error("meta_oauth_pending upsert:", error.message); return clear(perfil("social_error=intercambio")); }
 
-    return clear(perfil(`social_connected=${guardadas}`));
+    return clear(conectar(`n=${pendientes.length}`));
   } catch (e) {
     console.error("user oauth callback:", e instanceof Error ? e.message : e);
     return clear(perfil("social_error=intercambio"));
