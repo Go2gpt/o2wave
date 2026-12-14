@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { FEATURES, canUseFeature, isPlanActivo, puedeGenerarPostGratis, limitePostsMes, type PerfilGating } from "@/lib/plans";
+import { resolverDemoPerfil, rolDemoTexto } from "@/lib/perfilDemo";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
@@ -92,6 +93,11 @@ export async function POST(req: NextRequest) {
     const gating: PerfilGating = { plan_actual: profile?.plan_actual, plan_estado: profile?.plan_estado, es_admin: profile?.es_admin, posts_gratis_usados: profile?.posts_gratis_usados };
     const perfilGating = { ...gating, id: user.id };
 
+    // Modo Demo (solo admin): Neutral / ONG / Empresa / Creator. Cambia el rol y,
+    // en Neutral, quita el sesgo de causa social y la mención/contexto de la entidad.
+    const demoPerfil = resolverDemoPerfil(body.demo_profile, profile?.es_admin);
+    const neutro = demoPerfil === "neutral";
+
     if (!isPlanActivo(gating)) {
       return NextResponse.json({ error: "plan_suspendido", mensaje: "Tu suscripción tiene un pago pendiente. Actualiza tu método de pago para seguir generando contenido." }, { status: 402 });
     }
@@ -123,12 +129,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const contextoUsuario = [
+    // En Neutral no se inyecta el contexto real de la entidad (demo limpio).
+    const contextoUsuario = neutro ? "" : [
       profile?.sector && `Sector: ${profile.sector}`,
       profile?.mision_valores && `Misión: ${profile.mision_valores}`,
       profile?.publico_objetivo && `Público objetivo: ${profile.publico_objetivo}`,
     ].filter(Boolean).join("\n");
-    const bloqueMencion = profile?.acepta_mencion_go2
+    const bloqueMencion = (!neutro && profile?.acepta_mencion_go2)
       ? `\nAl final del post, añade una mención discreta tipo "Contenido creado con o2Wave, de la asociación @generacion-o2", natural y sin alterar el mensaje principal.`
       : "";
 
@@ -141,7 +148,8 @@ export async function POST(req: NextRequest) {
       : "Máximo 150 palabras.";
     const esWhatsApp = redSocial === "WhatsApp";
 
-    const system = `Eres un experto en comunicación para el tercer sector y PYMEs. Generas copys auténticos, directos y listos para publicar en redes.
+    const rolLinea = demoPerfil ? rolDemoTexto(demoPerfil) : "Eres un experto en comunicación para el tercer sector y PYMEs.";
+    const system = `${rolLinea} Generas copys auténticos, directos y listos para publicar en redes.
 ${INSTRUCCION_TILDES}
 ${instruccionIdioma(idioma)}
 ${reglaIdioma(idioma)}`;
@@ -155,7 +163,9 @@ ${reglaIdioma(idioma)}`;
       ? `\nLa publicación acompaña a esta imagen: "${descripcionImagen}". El post debe hablar de lo que muestra la imagen.${tema ? ` Enfoque/intención del usuario: "${tema}" — úsalo para orientar el mensaje SIN sustituir el sujeto de la imagen.` : ""}\n`
       : "";
 
-    const prompt = `Escribe el texto de una publicación para ${redSocial} de "${nombreOrganizacion || "la organización"}" (${tipoOrganizacion}).
+    const prompt = `${neutro
+      ? `Escribe el texto de una publicación para ${redSocial}.`
+      : `Escribe el texto de una publicación para ${redSocial} de "${nombreOrganizacion || "la organización"}" (${tipoOrganizacion}).`}
 ${tema ? `Tema / motivo: ${tema}\n` : ""}Tono: ${tono} (refléjalo en el vocabulario y la energía).
 ${contextoUsuario ? `\nCONTEXTO DE LA ENTIDAD:\n${contextoUsuario}\n` : ""}${bloqueVisual}
 Formato de red: ${reglasRed}

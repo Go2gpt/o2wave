@@ -201,6 +201,7 @@ function CreateInner() {
         idioma: idiomaPost,
         tono: form.tono,
         primera: true,
+        ...(gating?.es_admin ? { demo_profile: demoPerfil } : {}),
       }));
       if (fotoPropia) fd.append("imagen", fotoPropia);
       const res = await fetch("/api/generate-text-solo", { method: "POST", body: fd });
@@ -214,7 +215,7 @@ function CreateInner() {
       const descripcion = String(data.descripcion || "");
       // _meta guarda la lectura de la foto + la combinación inicial (para el resultado).
       const variantes = {
-        _meta: { descripcion, idioma0: idiomaPost, tono0: form.tono },
+        _meta: { descripcion, idioma0: idiomaPost, tono0: form.tono, demo: gating?.es_admin ? demoPerfil : "" },
         [idiomaPost]: { [form.tono]: texto },
       };
       const { data: { user } } = await supabase.auth.getUser();

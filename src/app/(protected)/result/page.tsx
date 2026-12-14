@@ -444,7 +444,7 @@ function ResultContent() {
     if (genVar) return; // ya hay una generándose
     setGenVar(comboKey(idioma, tono));
     try {
-      const meta = (variantes?._meta || {}) as { descripcion?: string };
+      const meta = (variantes?._meta || {}) as { descripcion?: string; demo?: string };
       const res = await fetch("/api/generate-text-solo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -455,6 +455,7 @@ function ResultContent() {
           tema: post.tema || "",
           idioma, tono,
           descripcionImagen: meta.descripcion || "",
+          demo_profile: meta.demo || undefined,
           primera: false,
         }),
       });
