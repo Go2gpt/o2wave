@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
       profile?.publico_objetivo && `Público objetivo: ${profile.publico_objetivo}`,
     ].filter(Boolean).join("\n");
     const bloqueMencion = (!neutro && profile?.acepta_mencion_go2)
-      ? `\nAl final del post, añade una mención discreta tipo "Contenido creado con o2Wave, de la asociación @generacion-o2", natural y sin alterar el mensaje principal.`
+      ? `\nAl final del post, añade una mención discreta tipo "Contenido creado con o2Wave, de la asociación @go2.bcn", natural y sin alterar el mensaje principal.`
       : "";
 
     const reglasRed =

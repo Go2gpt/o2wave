@@ -216,7 +216,7 @@ export async function POST(request: NextRequest) {
     // Programa opt-in: solo si el usuario lo ha activado (10% dto.), añadimos una
     // mención discreta a Generación o2 al final del post. Si no, no se inyecta nada.
     const bloqueMencion = profile?.acepta_mencion_go2
-      ? `\nAl final del post, añade una mención discreta tipo "Contenido creado con o2Wave, de la asociación @generacion-o2". Hazlo natural, sin alterar el mensaje principal del post.`
+      ? `\nAl final del post, añade una mención discreta tipo "Contenido creado con o2Wave, de la asociación @go2.bcn". Hazlo natural, sin alterar el mensaje principal del post.`
       : "";
 
     // ---------- TikTok: guion estructurado en JSON ----------
