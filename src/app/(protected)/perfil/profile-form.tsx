@@ -54,6 +54,8 @@ export interface ProfileData {
   stripe_customer_id: string | null;
   plan_actual: string | null;
   plan_estado: string | null;
+  instagram: string | null;
+  telefono: string | null;
 }
 
 const NOMBRE_PLAN: Record<string, string> = {
@@ -95,6 +97,8 @@ interface Editable {
   colaboraciones: Colaboracion[];
   novedad_semanal_texto: string;
   novedad_semanal_activa: boolean;
+  instagram: string;
+  telefono: string;
 }
 
 /** Entradas vacías para los repeaters. */
@@ -265,6 +269,8 @@ export default function ProfileForm({
     colaboraciones: Array.isArray(initial.colaboraciones) ? initial.colaboraciones : [],
     novedad_semanal_texto: initial.novedad_semanal_texto || "",
     novedad_semanal_activa: initial.novedad_semanal_activa ?? false,
+    instagram: initial.instagram || "",
+    telefono: initial.telefono || "",
   };
 
   const [form, setForm] = useState<Editable>(initEditable);
@@ -347,7 +353,11 @@ export default function ProfileForm({
     if (error) { setSaving(false); setToast({ message: `Error: ${error.message}`, type: "error" }); return; }
 
     // genero: best-effort aparte (no rompe el guardado si la columna no existe aún).
-    await supabase.from("profiles").update({ genero: form.genero || null }).eq("id", initial.id).then(() => {}, () => {});
+    await supabase.from("profiles").update({
+      genero: form.genero || null,
+      instagram: form.instagram.trim() || null,
+      telefono: form.telefono.trim() || null,
+    }).eq("id", initial.id).then(() => {}, () => {});
 
     // Proyectos/colaboraciones/novedad: best-effort aparte (columnas de la
     // migración v2.4; si aún no se aplicó, no rompe el guardado del resto).
@@ -439,6 +449,12 @@ export default function ProfileForm({
             <input value={initial.email} disabled className={`${inputCls} bg-gray-50 text-gray-400 cursor-not-allowed`} />
             <p className="text-[11px] text-gray-400 mt-1">Para cambiar el email, contacta con soporte.</p>
           </div>
+          <TextField label="Instagram" value={form.instagram} onChange={(v) => set("instagram", v)} max={60}
+            placeholder="@tucuenta"
+            hint="Tu usuario de Instagram. o2Wave lo usará para aprender tu estilo y escribir más parecido a ti." />
+          <TextField label="Teléfono / WhatsApp" value={form.telefono} onChange={(v) => set("telefono", v)} max={30}
+            placeholder="+34 600 000 000"
+            hint="Para avisarte de novedades y de tu pack semanal. No lo compartimos con nadie." />
         </section>
 
         {/* Sección — Mi suscripción (Stripe Billing Portal). No se muestra a admins. */}
