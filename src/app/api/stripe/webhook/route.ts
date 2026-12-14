@@ -139,14 +139,16 @@ export async function POST(request: NextRequest) {
         const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
         const price = sub.items.data[0]?.price?.id;
         const mapped = planDesdePrice(price);
+        const embajador = await esEmbajador(customerId);
         const patch: Record<string, unknown> = {
           stripe_subscription_id: sub.id,
-          plan_estado: estadoDeStatus(sub.status),
+          // Embajador: acceso pro sin pagar → se queda 'activa' pase lo que pase con la sub.
+          plan_estado: embajador ? ("activa" as PlanEstado) : estadoDeStatus(sub.status),
           plan_periodo_fin: periodoFin(sub),
         };
         // Refleja el plan/ciclo según el precio activo (incluye el salto Early Bird→Standard).
         // Embajador: NO tocar plan_actual/plan_ciclo (conserva pro sin pagar).
-        if (mapped && !(await esEmbajador(customerId))) { patch.plan_actual = mapped.plan; patch.plan_ciclo = mapped.ciclo; }
+        if (mapped && !embajador) { patch.plan_actual = mapped.plan; patch.plan_ciclo = mapped.ciclo; }
         await patchPorCustomer(customerId, patch);
         break;
       }
@@ -159,10 +161,11 @@ export async function POST(request: NextRequest) {
           .select("nombre_entidad, email, tipo_entidad, plan_actual, plan_ciclo, plan_estado, es_embajador").eq("stripe_customer_id", customerId).single();
         const embajador = (prev as { es_embajador?: boolean } | null)?.es_embajador === true;
 
-        // Embajador: refleja la cancelación en Stripe PERO conserva plan_actual (pro sin pagar).
+        // Embajador: la sub de Stripe desaparece PERO conserva acceso pro sin pagar
+        // (plan_actual='pro' y plan_estado='activa'), para que empresa/particular sigan entrando.
         if (embajador) {
-          await patchPorCustomer(customerId, { plan_estado: "cancelada" as PlanEstado, plan_periodo_fin: null, stripe_subscription_id: null });
-          console.log(`[webhook] embajador ${customerId} — skip downgrade de plan_actual`);
+          await patchPorCustomer(customerId, { plan_estado: "activa" as PlanEstado, plan_periodo_fin: null, stripe_subscription_id: null });
+          console.log(`[webhook] embajador ${customerId} — conserva pro activo (comp), sub Stripe eliminada`);
           // Aviso interno a admin (registro), pero NO el email de "vuelves al plan gratuito" al usuario.
           if (prev && prev.plan_estado !== "cancelada") {
             const planHad = (prev.plan_actual || "pro") as PlanActual;
@@ -192,7 +195,8 @@ export async function POST(request: NextRequest) {
       case "invoice.payment_failed": {
         const inv = event.data.object as Stripe.Invoice;
         const customerId = typeof inv.customer === "string" ? inv.customer : inv.customer?.id;
-        if (customerId) {
+        // Embajador (pro sin cobro): un fallo de pago no lo suspende.
+        if (customerId && !(await esEmbajador(customerId))) {
           const { data: prev } = await createAdminClient().from("profiles")
             .select("nombre_entidad, email, plan_actual, plan_ciclo, plan_estado").eq("stripe_customer_id", customerId).single();
 

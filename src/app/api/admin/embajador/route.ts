@@ -18,7 +18,13 @@ export async function POST(request: NextRequest) {
     .from("profiles").select("plan_actual, plan_estado, stripe_subscription_id").eq("id", user_id).single();
 
   const patch: Record<string, unknown> = { es_embajador: embajador };
-  if (embajador && prof?.plan_actual !== "pro") patch.plan_actual = "pro";
+  if (embajador) {
+    // Acceso Pro sin cobro: empresa/particular necesitan plan_estado='activa'
+    // para pasar el middleware (no basta con plan_actual='pro'). Las ONG se
+    // gatean por verificación, pero poner 'activa' no les molesta.
+    if (prof?.plan_actual !== "pro") patch.plan_actual = "pro";
+    patch.plan_estado = "activa";
+  }
 
   const { error } = await auth.admin.from("profiles").update(patch).eq("id", user_id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
