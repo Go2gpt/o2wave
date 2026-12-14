@@ -147,6 +147,7 @@ export async function POST(req: NextRequest) {
       : redSocial === "WhatsApp" ? "Máximo 80 palabras, conversacional, SIN hashtags ni #."
       : "Máximo 150 palabras.";
     const esWhatsApp = redSocial === "WhatsApp";
+    const anioActual = new Date().getFullYear(); // se calcula solo; no hay que actualizarlo cada año
 
     const rolLinea = demoPerfil ? rolDemoTexto(demoPerfil) : "Eres un experto en comunicación para el tercer sector y PYMEs.";
     const system = `${rolLinea} Generas copys auténticos, directos y listos para publicar en redes.
@@ -169,7 +170,7 @@ ${reglaIdioma(idioma)}`;
 ${tema ? `Tema / motivo: ${tema}\n` : ""}Tono: ${tono} (refléjalo en el vocabulario y la energía).
 ${contextoUsuario ? `\nCONTEXTO DE LA ENTIDAD:\n${contextoUsuario}\n` : ""}${bloqueVisual}
 Formato de red: ${reglasRed}
-${(esWhatsApp || !incluirHashtags) ? "❌ Sin hashtags" : "✅ Con hashtags relevantes"} | ${incluirEmojis ? "✅ Con emojis con moderación" : "❌ Sin emojis"}${bloqueMencion}`;
+${(esWhatsApp || !incluirHashtags) ? "❌ Sin hashtags" : "✅ Con hashtags relevantes"} | ${incluirEmojis ? "✅ Con emojis con moderación" : "❌ Sin emojis"}${(!esWhatsApp && incluirHashtags) ? `\nHASHTAGS: escríbelos SIN erratas ni palabras mal escritas (revísalos). Si usas un año en algún hashtag, usa ${anioActual} (el año actual); si el año no aporta, mejor no lo pongas.` : ""}${bloqueMencion}`;
 
     // Con imagen en la primera pasada: pedimos JSON {texto, descripcion} para
     // guardar una lectura corta de la foto y reusarla en variantes posteriores.
