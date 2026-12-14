@@ -118,7 +118,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
   }
 
   const QUICK_ACTIONS = [
-    { href: "/create",   icon: "✨", title: "Crear contenido",          subtitle: "Instagram, Facebook o TikTok.", color: "#f9b23b", bg: "#fff8ef", locked: false },
+    { href: "/create",   icon: "✨", title: "Crear contenido",          subtitle: "Para todas tus redes sociales.", color: "#f9b23b", bg: "#fff8ef", locked: false },
     { href: "/dias",     icon: "📅", title: "Calendario de días clave", subtitle: subtituloCalendario,             color: "#93bf30", bg: "#f0f7e6", locked: !canUseFeature(profile, "dias_clave") },
     { href: "/stats",    icon: "📊", title: "Estadísticas",             subtitle: "Evolución de tu comunidad.",    color: "#ec4899", bg: "#fdf2f8", locked: !canUseFeature(profile, "stats_basic") },
   ];

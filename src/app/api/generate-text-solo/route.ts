@@ -6,21 +6,22 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 120;
+export const maxDuration = 60;
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-// Modo "Solo texto": el usuario da un título/motivo + (opcional) una foto, y la
-// app genera el COPY en 3 idiomas (es/ca/en) y 4 tonos cada uno, analizando la
-// imagen. A diferencia de generate-text, aquí el análisis de foto está abierto a
-// todos (es el gancho del modo). Cuenta 1 uso de límite, no 12.
+// Modo "Solo texto": el usuario sube una foto + un título/motivo, elige TONO e
+// IDIOMA, y se genera UNA sola versión del copy analizando la imagen. Las demás
+// versiones (otro tono/idioma) se piden bajo demanda desde el resultado, por lo
+// que aquí se genera exactamente lo pedido (barato). En la primera generación
+// (primera=true) se extrae además una breve DESCRIPCIÓN de la foto para reusarla
+// luego sin volver a subir la imagen. El análisis de foto está abierto a todos
+// en este modo. Solo la primera generación cuenta 1 uso de límite.
 
-const IDIOMAS = ["es", "ca", "en"] as const;
-type Idioma = (typeof IDIOMAS)[number];
-const TONOS = ["Motivador", "Informativo", "Cercano", "Urgente"] as const;
-
+type Idioma = "es" | "ca" | "en";
 const NOMBRE_IDIOMA: Record<string, string> = { es: "español castellano", ca: "catalán", en: "inglés" };
-const INSTRUCCION_TILDES = `IMPORTANTE: respeta SIEMPRE las tildes y diacríticos del nombre de la entidad y del idioma. No escribas 'Fundacion', escribe 'Fundación'. La acentuación es parte de la identidad correcta.`;
+const TONOS = ["Motivador", "Informativo", "Cercano", "Urgente"];
+const INSTRUCCION_TILDES = `IMPORTANTE: respeta SIEMPRE las tildes y diacríticos del nombre de la entidad y del idioma. No escribas 'Fundacion', escribe 'Fundación'.`;
 
 function instruccionIdioma(idioma: Idioma): string {
   const nombre = NOMBRE_IDIOMA[idioma];
@@ -32,7 +33,6 @@ function reglaIdioma(idioma: Idioma): string {
   return "REGLA DE IDIOMA: Escribe en español ibérico (España) perfecto, con tildes correctas y sin faltas.";
 }
 
-/** Parseo robusto: JSON directo o primer {...} del texto. */
 function parseJSON(raw: string): unknown {
   const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "").trim();
   try { return JSON.parse(cleaned); } catch {
@@ -49,21 +49,8 @@ async function contarUsoGratis(supabase: SupabaseClient, p: (PerfilGating & { id
   await supabase.rpc("increment_posts_gratis", { p_user_id: p.id });
 }
 
-/** Normaliza la respuesta de Claude a { Motivador, Informativo, Cercano, Urgente }. */
-function normalizarTonos(data: unknown): Record<string, string> | null {
-  if (!data || typeof data !== "object") return null;
-  const o = data as Record<string, unknown>;
-  const out: Record<string, string> = {};
-  for (const t of TONOS) {
-    const v = o[t] ?? o[t.toLowerCase()];
-    if (typeof v === "string" && v.trim()) out[t] = v.trim();
-  }
-  return Object.keys(out).length === TONOS.length ? out : null;
-}
-
 export async function POST(req: NextRequest) {
   try {
-    // Entrada: multipart (payload JSON + imagen opcional) o JSON puro (sin foto).
     let body: Record<string, unknown> = {};
     let imagenBuf: Buffer | null = null;
     let imagenMime = "";
@@ -84,8 +71,12 @@ export async function POST(req: NextRequest) {
     const tema = String(body.tema || "").trim();
     const incluirHashtags = body.incluirHashtags !== false;
     const incluirEmojis = body.incluirEmojis !== false;
+    const idioma = (["es", "ca", "en"].includes(String(body.idioma)) ? String(body.idioma) : "es") as Idioma;
+    const tono = TONOS.includes(String(body.tono)) ? String(body.tono) : "Cercano";
+    const descripcionImagen = String(body.descripcionImagen || "").trim();
+    const primera = body.primera !== false; // por defecto cuenta como generación nueva
 
-    if (!tema && !imagenBuf) {
+    if (!tema && !imagenBuf && !descripcionImagen) {
       return NextResponse.json({ error: "Escribe un título/motivo o sube una foto." }, { status: 400 });
     }
 
@@ -108,7 +99,9 @@ export async function POST(req: NextRequest) {
     if (!canUseFeature(gating, featRed)) {
       return NextResponse.json({ error: "feature_no_disponible", mensaje: `${redSocial} no está disponible en tu plan. Mejora tu plan para usarlo.`, feature: featRed }, { status: 403 });
     }
-    if (!puedeGenerarPostGratis(gating)) {
+    // Solo la primera generación del post consume límite; los cambios de tono/idioma
+    // posteriores son variantes del mismo post y no descuentan.
+    if (primera && !puedeGenerarPostGratis(gating)) {
       const limite = limitePostsMes(gating);
       return NextResponse.json({ error: "limite_gratis_alcanzado", mensaje: `Has alcanzado el límite de tu plan (${limite} posts/mes). Mejora tu plan para seguir generando.` }, { status: 429 });
     }
@@ -136,7 +129,7 @@ export async function POST(req: NextRequest) {
       profile?.publico_objetivo && `Público objetivo: ${profile.publico_objetivo}`,
     ].filter(Boolean).join("\n");
     const bloqueMencion = profile?.acepta_mencion_go2
-      ? `\nAl final de cada post, añade una mención discreta tipo "Contenido creado con o2Wave, de la asociación @generacion-o2", natural y sin alterar el mensaje principal.`
+      ? `\nAl final del post, añade una mención discreta tipo "Contenido creado con o2Wave, de la asociación @generacion-o2", natural y sin alterar el mensaje principal.`
       : "";
 
     const reglasRed =
@@ -148,60 +141,62 @@ export async function POST(req: NextRequest) {
       : "Máximo 150 palabras.";
     const esWhatsApp = redSocial === "WhatsApp";
 
-    const bloqueVision = imagenBuf
-      ? `\nTienes una FOTO adjunta. Analízala con atención (qué se ve: personas, objetos, ambiente, texto visible, detalles relevantes) y escribe cada post de forma COHERENTE con la imagen${tema ? `, combinándola con este ángulo del usuario: "${tema}".` : ". El usuario no ha dado tema: infiérelo de la foto."}\n`
-      : "";
-
-    // Una llamada por idioma; cada una devuelve las 4 variantes de tono (JSON).
-    const generarIdioma = async (idioma: Idioma): Promise<[Idioma, Record<string, string> | null]> => {
-      const system = `Eres un experto en comunicación para el tercer sector y PYMEs. Generas copys auténticos, directos y listos para publicar en redes.
-Respondes SIEMPRE y ÚNICAMENTE con un objeto JSON válido, sin texto antes ni después, sin markdown.
+    const system = `Eres un experto en comunicación para el tercer sector y PYMEs. Generas copys auténticos, directos y listos para publicar en redes.
 ${INSTRUCCION_TILDES}
 ${instruccionIdioma(idioma)}
 ${reglaIdioma(idioma)}`;
 
-      const prompt = `Escribe el texto de una publicación para ${redSocial} de "${nombreOrganizacion || "la organización"}" (${tipoOrganizacion}).
-${tema ? `Tema / motivo: ${tema}\n` : ""}${contextoUsuario ? `\nCONTEXTO DE LA ENTIDAD:\n${contextoUsuario}\n` : ""}${bloqueVision}
+    // Fuente del contexto visual: la foto (si viene) o su descripción guardada.
+    const bloqueVisual = imagenBuf
+      ? `\nTienes una FOTO adjunta. Analízala con atención (qué se ve: personas, objetos, ambiente, texto visible, detalles relevantes) y escribe el post de forma COHERENTE con la imagen${tema ? `, combinándola con este ángulo del usuario: "${tema}".` : ". El usuario no ha dado tema: infiérelo de la foto."}\n`
+      : descripcionImagen
+      ? `\nLa publicación acompaña a esta imagen (descrita): "${descripcionImagen}". Escribe el post de forma coherente con ella${tema ? `, combinándola con este ángulo: "${tema}".` : "."}\n`
+      : "";
+
+    const prompt = `Escribe el texto de una publicación para ${redSocial} de "${nombreOrganizacion || "la organización"}" (${tipoOrganizacion}).
+${tema ? `Tema / motivo: ${tema}\n` : ""}Tono: ${tono} (refléjalo en el vocabulario y la energía).
+${contextoUsuario ? `\nCONTEXTO DE LA ENTIDAD:\n${contextoUsuario}\n` : ""}${bloqueVisual}
 Formato de red: ${reglasRed}
-${(esWhatsApp || !incluirHashtags) ? "❌ Sin hashtags" : "✅ Con hashtags relevantes"} | ${incluirEmojis ? "✅ Con emojis con moderación" : "❌ Sin emojis"}${bloqueMencion}
+${(esWhatsApp || !incluirHashtags) ? "❌ Sin hashtags" : "✅ Con hashtags relevantes"} | ${incluirEmojis ? "✅ Con emojis con moderación" : "❌ Sin emojis"}${bloqueMencion}`;
 
-Genera CUATRO versiones del MISMO post, una por cada TONO, todas en ${NOMBRE_IDIOMA[idioma]} y coherentes con la foto si la hay:
-- "Motivador": inspirador, que anima a actuar.
-- "Informativo": claro y con datos, divulgativo.
-- "Cercano": conversacional, cálido, como hablando a la comunidad.
-- "Urgente": con sensación de oportunidad o llamada a la acción inmediata.
+    // Con imagen en la primera pasada: pedimos JSON {texto, descripcion} para
+    // guardar una lectura corta de la foto y reusarla en variantes posteriores.
+    const pedirDescripcion = !!imagenBuf;
+    const promptFinal = pedirDescripcion
+      ? `${prompt}\n\nDevuelve EXACTAMENTE este JSON, sin texto antes ni después:\n{"texto":"el post completo listo para publicar","descripcion":"descripción objetiva y breve (1-2 frases) de lo que se ve en la foto, en español, para reutilizar"}`
+      : `${prompt}\n\nDevuelve SOLO el texto del post, listo para publicar, sin explicaciones.`;
 
-Devuelve EXACTAMENTE este JSON (cada valor es el post completo, listo para publicar):
-{"Motivador":"...","Informativo":"...","Cercano":"...","Urgente":"..."}`;
+    const userContent = imagenBuf
+      ? [
+          { type: "image" as const, source: { type: "base64" as const, media_type: imagenMime as "image/jpeg" | "image/png" | "image/webp" | "image/gif", data: imagenBuf.toString("base64") } },
+          { type: "text" as const, text: promptFinal },
+        ]
+      : promptFinal;
 
-      const userContent = imagenBuf
-        ? [
-            { type: "image" as const, source: { type: "base64" as const, media_type: imagenMime as "image/jpeg" | "image/png" | "image/webp" | "image/gif", data: imagenBuf.toString("base64") } },
-            { type: "text" as const, text: prompt },
-          ]
-        : prompt;
+    const res = await client.messages.create({
+      model: "claude-sonnet-4-6",
+      max_tokens: 1200,
+      system,
+      messages: [{ role: "user", content: userContent }],
+    });
+    const raw = res.content[0]?.type === "text" ? res.content[0].text : "";
 
-      const res = await client.messages.create({
-        model: "claude-sonnet-4-6",
-        max_tokens: 2200,
-        system,
-        messages: [{ role: "user", content: userContent }],
-      });
-      const raw = res.content[0]?.type === "text" ? res.content[0].text : "";
-      return [idioma, normalizarTonos(parseJSON(raw))];
-    };
-
-    const resultados = await Promise.all(IDIOMAS.map((i) => generarIdioma(i)));
-    const variantes: Record<string, Record<string, string>> = {};
-    for (const [idioma, tonos] of resultados) {
-      if (tonos) variantes[idioma] = tonos;
+    let texto = "";
+    let descripcion = descripcionImagen;
+    if (pedirDescripcion) {
+      const data = parseJSON(raw) as { texto?: string; descripcion?: string } | null;
+      texto = (data?.texto || "").trim();
+      if (data?.descripcion) descripcion = String(data.descripcion).trim();
+      if (!texto) texto = raw.trim(); // fallback si el JSON no se pudo estructurar
+    } else {
+      texto = raw.trim();
     }
-    if (!Object.keys(variantes).length) {
+    if (!texto) {
       return NextResponse.json({ error: "No se pudo generar el texto. Inténtalo de nuevo." }, { status: 502 });
     }
 
-    await contarUsoGratis(supabase, perfilGating);
-    return NextResponse.json({ variantes });
+    if (primera) await contarUsoGratis(supabase, perfilGating);
+    return NextResponse.json({ texto, descripcion });
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Error desconocido";
     return NextResponse.json({ error: `Error generando texto: ${msg}` }, { status: 500 });

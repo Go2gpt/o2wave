@@ -28,6 +28,7 @@ function ResultContent() {
   // Modo "Solo texto": idioma y tono seleccionados para mostrar la variante.
   const [idiomaSel, setIdiomaSel] = useState<"es" | "ca" | "en">("es");
   const [tonoSel, setTonoSel] = useState("Cercano");
+  const [genVar, setGenVar] = useState<string | null>(null); // combo "idioma:tono" generándose bajo demanda
   const [regenImg, setRegenImg] = useState(false);
   const [regenTxt, setRegenTxt] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -65,6 +66,10 @@ function ResultContent() {
         setPost(data);
         setLoading(false);
         if (data) setHeadline((params.get("titular") || data.tema || "").slice(0, 100));
+        // Solo texto: arranca en la combinación que ya se generó.
+        const meta = data?.variantes_texto?._meta as { idioma0?: string; tono0?: string } | undefined;
+        if (meta?.idioma0) setIdiomaSel(meta.idioma0 as "es" | "ca" | "en");
+        if (meta?.tono0) setTonoSel(meta.tono0);
       });
   }, [id, router, supabase, params]);
 
@@ -427,12 +432,51 @@ function ResultContent() {
   const esSoloTexto = !!variantes;
   const IDIOMAS_SEL: [("es" | "ca" | "en"), string][] = [["es", "ES"], ["ca", "CA"], ["en", "EN"]];
   const TONOS_SEL = ["Motivador", "Informativo", "Cercano", "Urgente"];
-  // Cambia la variante mostrada (y la que copian/descargan los botones existentes).
-  const elegirVariante = (idioma: "es" | "ca" | "en", tono: string) => {
+  const comboKey = (i: string, t: string) => `${i}:${t}`;
+  // Cambia la variante mostrada. Si ya existe, es instantánea; si no, la genera
+  // bajo demanda (analizando la lectura guardada de la foto), la guarda y la cachea.
+  const elegirVariante = async (idioma: "es" | "ca" | "en", tono: string) => {
+    if (!post) return;
     setIdiomaSel(idioma);
     setTonoSel(tono);
-    const t = variantes?.[idioma]?.[tono];
-    if (t) setPost(p => p ? { ...p, texto: t } : p);
+    const cached = variantes?.[idioma]?.[tono];
+    if (cached) { setPost(p => p ? { ...p, texto: cached } : p); return; }
+    if (genVar) return; // ya hay una generándose
+    setGenVar(comboKey(idioma, tono));
+    try {
+      const meta = (variantes?._meta || {}) as { descripcion?: string };
+      const res = await fetch("/api/generate-text-solo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombreOrganizacion: post.nombre_entidad || "",
+          tipoOrganizacion: post.tipo_entidad || "ong",
+          redSocial: post.red_social,
+          tema: post.tema || "",
+          idioma, tono,
+          descripcionImagen: meta.descripcion || "",
+          primera: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.texto) {
+        setToast({ message: data?.mensaje || "No se pudo generar esa versión. Inténtalo de nuevo.", type: "error" });
+        return;
+      }
+      const texto = String(data.texto);
+      setPost(p => {
+        if (!p) return p;
+        const prev = (p.variantes_texto || {}) as Record<string, Record<string, string>>;
+        const nextVar = { ...prev, [idioma]: { ...(prev[idioma] || {}), [tono]: texto } };
+        // Persistir la variante nueva (sin bloquear la UI).
+        void supabase.from("generated_posts").update({ variantes_texto: nextVar, texto }).eq("id", p.id);
+        return { ...p, texto, variantes_texto: nextVar };
+      });
+    } catch {
+      setToast({ message: "No se pudo generar esa versión. Inténtalo de nuevo.", type: "error" });
+    } finally {
+      setGenVar(null);
+    }
   };
   // Banner de marca (prefijo banner- en el fichero): imagen FINAL, sin editor de
   // titular superpuesto y sin recompose — se descarga/comparte tal cual.
@@ -782,10 +826,10 @@ function ResultContent() {
       <div className="bg-white rounded-2xl shadow-sm mb-4 overflow-hidden">
         <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
           <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wide">Texto generado</h3>
-          {regenTxt && <span className="flex items-center gap-1 text-xs text-gray-400"><Spinner size={3} color="gray-400" />Generando...</span>}
+          {(regenTxt || genVar) && <span className="flex items-center gap-1 text-xs text-gray-400"><Spinner size={3} color="gray-400" />Generando...</span>}
         </div>
 
-        {/* Solo texto: selector de idioma y tono. Todas las variantes ya están generadas. */}
+        {/* Solo texto: selector de idioma y tono. Se genera bajo demanda al tocar; si ya se vio, instantáneo. */}
         {esSoloTexto && (
           <div className="px-4 pt-3 pb-1 space-y-3">
             <div>
@@ -793,11 +837,12 @@ function ResultContent() {
               <div className="flex gap-2">
                 {IDIOMAS_SEL.map(([val, lbl]) => {
                   const activo = idiomaSel === val;
+                  const cargando = genVar === `${val}:${tonoSel}`;
                   return (
-                    <button key={val} type="button" onClick={() => elegirVariante(val, tonoSel)}
-                      className="px-4 py-2 rounded-full border-2 text-sm font-semibold transition-all active:scale-95"
+                    <button key={val} type="button" disabled={!!genVar} onClick={() => elegirVariante(val, tonoSel)}
+                      className="px-4 py-2 rounded-full border-2 text-sm font-semibold transition-all active:scale-95 disabled:opacity-60 inline-flex items-center gap-1.5"
                       style={activo ? { borderColor: "#f9b23b", backgroundColor: "#fff8ef", color: "#f9b23b" } : { borderColor: "#e5e7eb", color: "#9ca3af" }}>
-                      {lbl}
+                      {cargando && <Spinner size={3} color="gray-400" />}{lbl}
                     </button>
                   );
                 })}
@@ -808,12 +853,12 @@ function ResultContent() {
               <div className="flex gap-2 flex-wrap">
                 {TONOS_SEL.map((t) => {
                   const activo = tonoSel === t;
-                  const disponible = !!variantes?.[idiomaSel]?.[t];
+                  const cargando = genVar === `${idiomaSel}:${t}`;
                   return (
-                    <button key={t} type="button" disabled={!disponible} onClick={() => elegirVariante(idiomaSel, t)}
-                      className="px-3.5 py-2 rounded-full border-2 text-xs font-bold transition-all active:scale-95 disabled:opacity-30"
+                    <button key={t} type="button" disabled={!!genVar} onClick={() => elegirVariante(idiomaSel, t)}
+                      className="px-3.5 py-2 rounded-full border-2 text-xs font-bold transition-all active:scale-95 disabled:opacity-60 inline-flex items-center gap-1.5"
                       style={activo ? { borderColor: "#f9b23b", backgroundColor: "#fff8ef", color: "#f9b23b" } : { borderColor: "#e5e7eb", color: "#6b7280" }}>
-                      {t}
+                      {cargando && <Spinner size={3} color="gray-400" />}{t}
                     </button>
                   );
                 })}
@@ -832,9 +877,14 @@ function ResultContent() {
           <button onClick={copyText} className={btn} style={copied ? { borderColor: "#93bf30", backgroundColor: "#f0f7e6", color: "#93bf30" } : btnStyle}>
             {copied ? "✓ Copiado" : "📋 Copiar"}
           </button>
-          <button onClick={downloadText} className={btn} style={btnStyle}>↓ Texto</button>
+          {!esSoloTexto && <button onClick={downloadText} className={btn} style={btnStyle}>↓ Texto</button>}
           {!esSoloTexto && <button onClick={regenerateText} disabled={regenTxt} className={btn} style={btnStyle}>↻ Regenerar texto</button>}
         </div>
+        {esSoloTexto && (
+          <p className="px-4 pb-3 -mt-1 text-[11px] text-gray-400 flex items-center gap-1.5">
+            <span>🚀</span> Muy pronto podrás publicar directo en tus redes desde aquí.
+          </p>
+        )}
       </div>
       )}
     </div>

@@ -180,8 +180,9 @@ function CreateInner() {
   // En modo visión el tema es opcional (la IA lo infiere de la foto).
   const temaOpcional = modoCreacion === "solo_texto" ? !!fotoPropia : (!!fotoPropia && modoFoto === "vision" && puedeIntegrar);
 
-  // Modo "Solo texto": llama al endpoint que genera 3 idiomas × 4 tonos analizando
-  // la foto, guarda el post con las variantes (sin imagen) y navega al resultado.
+  // Modo "Solo texto": genera UNA versión (idioma + tono elegidos) analizando la
+  // foto, guarda el post con esa variante (y una lectura de la foto para reusar en
+  // otras variantes bajo demanda) y navega al resultado. Sin imagen.
   const handleGenerarSoloTexto = async () => {
     if (!form.tema.trim() && !fotoPropia) return;
     if (limiteAlcanzado) return;
@@ -197,6 +198,9 @@ function CreateInner() {
         tema: form.tema,
         incluirHashtags: form.incluirHashtags,
         incluirEmojis: form.incluirEmojis,
+        idioma: idiomaPost,
+        tono: form.tono,
+        primera: true,
       }));
       if (fotoPropia) fd.append("imagen", fotoPropia);
       const res = await fetch("/api/generate-text-solo", { method: "POST", body: fd });
@@ -206,17 +210,22 @@ function CreateInner() {
         if (codigosGating.includes(data?.error)) { setBloqueoMsg(data.mensaje || "Esta función no está disponible en tu plan."); setLoading(false); return; }
         throw new Error(data?.mensaje || data?.error || "Error generando el texto");
       }
-      const variantes = data.variantes as Record<string, Record<string, string>>;
-      const textoActivo = variantes?.es?.Cercano || Object.values(variantes?.es || {})[0] || variantes?.ca?.Cercano || "";
+      const texto = String(data.texto || "");
+      const descripcion = String(data.descripcion || "");
+      // _meta guarda la lectura de la foto + la combinación inicial (para el resultado).
+      const variantes = {
+        _meta: { descripcion, idioma0: idiomaPost, tono0: form.tono },
+        [idiomaPost]: { [form.tono]: texto },
+      };
       const { data: { user } } = await supabase.auth.getUser();
       const { data: saved } = await supabase.from("generated_posts").insert({
         user_id: user?.id,
         red_social: form.redSocial,
         formato: form.formatoInstagram,
-        texto: textoActivo,
+        texto,
         imagen_url: null,
         tema: form.tema,
-        tono: "Cercano",
+        tono: form.tono,
         tipo_entidad: form.tipoOrganizacion,
         nombre_entidad: form.nombreOrganizacion,
         variantes_texto: variantes,
@@ -437,6 +446,73 @@ function CreateInner() {
           </div>
         )}
 
+        {/* ===== Modo "Solo texto": asistente por pasos ===== */}
+        {modoCreacion === "solo_texto" && (
+          <>
+            {/* Paso 1: tu foto + el motivo */}
+            <div className="bg-white rounded-2xl p-4 shadow-sm">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white" style={{ backgroundColor: "#f9b23b" }}>1</span>
+                <h3 className="text-sm font-bold text-gray-700">Tu foto y el motivo</h3>
+              </div>
+              {fotoPropia && fotoPreview ? (
+                <div className="flex items-center gap-3 mb-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={fotoPreview} alt="Tu foto" className="w-20 h-20 rounded-xl object-cover border-2" style={{ borderColor: "#f9b23b" }} />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-gray-700 truncate">{fotoPropia.name}</p>
+                    <button type="button" onClick={quitarFoto} className="text-sm font-bold" style={{ color: "#dc2743" }}>Quitar</button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" onClick={() => fotoInputRef.current?.click()}
+                  className="w-full mb-3 px-4 py-3 rounded-xl border-2 border-dashed text-sm font-bold transition-all active:scale-95"
+                  style={{ borderColor: "#f9b23b", color: "#f9b23b" }}>
+                  📷 Subir mi foto
+                </button>
+              )}
+              {fotoError && <p className="text-xs text-red-600 font-medium mb-2">⚠️ {fotoError}</p>}
+              <input ref={fotoInputRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" onChange={elegirFoto} className="hidden" />
+              <textarea value={form.tema} onChange={e => set("tema", e.target.value)} rows={2}
+                placeholder={fotoPropia ? "Título o motivo (opcional: la IA lo saca de la foto)" : "Título o motivo del post"}
+                className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2.5 text-sm font-medium focus:outline-none resize-none transition-colors"
+                onFocus={e => e.target.style.borderColor = "#f9b23b"} onBlur={e => e.target.style.borderColor = "#f3f4f6"} />
+            </div>
+
+            {/* Paso 2: tono */}
+            <div className="bg-white rounded-2xl p-4 shadow-sm">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white" style={{ backgroundColor: "#f9b23b" }}>2</span>
+                <h3 className="text-sm font-bold text-gray-700">Elige el tono</h3>
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                {TONOS.map(t => (
+                  <button key={t} type="button" onClick={() => set("tono", t)}
+                    className="px-4 py-2 rounded-full border-2 text-sm font-semibold transition-all"
+                    style={pill(form.tono === t)}>{t}</button>
+                ))}
+              </div>
+            </div>
+
+            {/* Paso 3: idioma */}
+            <div className="bg-white rounded-2xl p-4 shadow-sm">
+              <div className="flex items-center gap-2 mb-3">
+                <span className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold text-white" style={{ backgroundColor: "#f9b23b" }}>3</span>
+                <h3 className="text-sm font-bold text-gray-700">Elige el idioma</h3>
+              </div>
+              <div className="flex gap-2">
+                {([["es", "ES"], ["ca", "CA"], ["en", "EN"]] as const).map(([val, label]) => (
+                  <button key={val} type="button" onClick={() => setIdiomaPost(val)}
+                    className="px-4 py-2 rounded-full border-2 text-sm font-semibold transition-all"
+                    style={pill(idiomaPost === val)}>{label}</button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
+
+        {modoCreacion === "completo" && (<>
+
         {/* Nombre */}
         <div className="bg-white rounded-2xl p-4 shadow-sm">
           <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">
@@ -548,7 +624,7 @@ function CreateInner() {
 
         {/* Tema */}
         <div className="bg-white rounded-2xl p-4 shadow-sm">
-          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">{modoCreacion === "solo_texto" ? "Título o motivo del post" : "¿Sobre qué publicar?"}{temaOpcional ? " (opcional)" : ""}</label>
+          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">¿Sobre qué publicar?{temaOpcional ? " (opcional)" : ""}</label>
           <textarea value={form.tema} onChange={e => set("tema", e.target.value)}
             rows={3}
             placeholder={temaOpcional ? "(opcional) Añade un ángulo o déjalo vacío para que la IA decida desde la foto" : "Describe el tema o mensaje que quieres comunicar..."}
@@ -572,32 +648,6 @@ function CreateInner() {
           </div>
           )}
         </div>
-
-        {/* Solo texto: tu foto (opcional) para que la IA la analice y escriba el mejor texto. */}
-        {modoCreacion === "solo_texto" && (
-          <div className="bg-white rounded-2xl p-4 shadow-sm">
-            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Tu foto (opcional)</label>
-            <p className="text-xs text-gray-400 mb-3">o2Wave la analiza para que el texto encaje con tu imagen. JPG, PNG o HEIC.</p>
-            {fotoPropia && fotoPreview ? (
-              <div className="flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={fotoPreview} alt="Tu foto" className="w-20 h-20 rounded-xl object-cover border-2" style={{ borderColor: "#f9b23b" }} />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-gray-700 truncate">{fotoPropia.name}</p>
-                  <button type="button" onClick={quitarFoto} className="text-sm font-bold" style={{ color: "#dc2743" }}>Quitar</button>
-                </div>
-              </div>
-            ) : (
-              <button type="button" onClick={() => fotoInputRef.current?.click()}
-                className="px-4 py-2.5 rounded-xl border-2 text-sm font-bold transition-all active:scale-95"
-                style={{ borderColor: "#f9b23b", color: "#f9b23b" }}>
-                📷 Subir mi foto
-              </button>
-            )}
-            {fotoError && <p className="text-xs text-red-600 font-medium mt-2">⚠️ {fotoError}</p>}
-            <input ref={fotoInputRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" onChange={elegirFoto} className="hidden" />
-          </div>
-        )}
 
         {/* Estilo de imagen: foto IA o banner de marca tipográfico. No TikTok (genera guion). Solo modo completo. */}
         {form.redSocial !== "TikTok" && modoCreacion === "completo" && (
@@ -774,6 +824,7 @@ function CreateInner() {
             </button>
           ))}
         </div>
+        </>)}
 
         {error && (
           <div className="rounded-xl p-3 bg-red-50 border border-red-100">
