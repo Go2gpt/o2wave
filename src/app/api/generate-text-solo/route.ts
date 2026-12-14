@@ -147,10 +147,12 @@ ${instruccionIdioma(idioma)}
 ${reglaIdioma(idioma)}`;
 
     // Fuente del contexto visual: la foto (si viene) o su descripción guardada.
+    // Clave: el post SIEMPRE habla del sujeto real de la imagen; el título es solo
+    // el enfoque/intención del usuario y NO sustituye lo que muestra la foto.
     const bloqueVisual = imagenBuf
-      ? `\nTienes una FOTO adjunta. Analízala con atención (qué se ve: personas, objetos, ambiente, texto visible, detalles relevantes) y escribe el post de forma COHERENTE con la imagen${tema ? `, combinándola con este ángulo del usuario: "${tema}".` : ". El usuario no ha dado tema: infiérelo de la foto."}\n`
+      ? `\nTienes una FOTO adjunta. PRIMERO identifica el sujeto principal de la imagen (qué es exactamente: objeto, planta, persona, producto, lugar, con sus detalles) y escribe el post SOBRE ESO, fiel a lo que se ve.${tema ? ` El usuario añade este ángulo o intención: "${tema}". Úsalo para ENFOCAR el mensaje, pero NO sustituyas el sujeto de la foto por el título: combínalos (el post habla de lo que muestra la imagen, con ese enfoque).` : " El usuario no ha dado título: infiérelo de la foto."}\n`
       : descripcionImagen
-      ? `\nLa publicación acompaña a esta imagen (descrita): "${descripcionImagen}". Escribe el post de forma coherente con ella${tema ? `, combinándola con este ángulo: "${tema}".` : "."}\n`
+      ? `\nLa publicación acompaña a esta imagen: "${descripcionImagen}". El post debe hablar de lo que muestra la imagen.${tema ? ` Enfoque/intención del usuario: "${tema}" — úsalo para orientar el mensaje SIN sustituir el sujeto de la imagen.` : ""}\n`
       : "";
 
     const prompt = `Escribe el texto de una publicación para ${redSocial} de "${nombreOrganizacion || "la organización"}" (${tipoOrganizacion}).
