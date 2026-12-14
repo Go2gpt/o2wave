@@ -170,7 +170,7 @@ ${reglaIdioma(idioma)}`;
 ${tema ? `Tema / motivo: ${tema}\n` : ""}Tono: ${tono} (refléjalo en el vocabulario y la energía).
 ${contextoUsuario ? `\nCONTEXTO DE LA ENTIDAD:\n${contextoUsuario}\n` : ""}${bloqueVisual}
 Formato de red: ${reglasRed}
-${(esWhatsApp || !incluirHashtags) ? "❌ Sin hashtags" : "✅ Con hashtags relevantes"} | ${incluirEmojis ? "✅ Con emojis con moderación" : "❌ Sin emojis"}${(!esWhatsApp && incluirHashtags) ? `\nHASHTAGS: escríbelos SIN erratas ni palabras mal escritas (revísalos). Si usas un año en algún hashtag, usa ${anioActual} (el año actual); si el año no aporta, mejor no lo pongas.` : ""}${bloqueMencion}`;
+${(esWhatsApp || !incluirHashtags) ? "❌ Sin hashtags" : "✅ Con hashtags relevantes"} | ${incluirEmojis ? "✅ Con emojis con moderación" : "❌ Sin emojis"}${(!esWhatsApp && incluirHashtags) ? `\nHASHTAGS: cada hashtag es una o varias palabras unidas sin espacios, TODAS bien escritas en ${NOMBRE_IDIOMA[idioma]} (sin erratas, sin letras de más ni de menos, sin acentos mal colocados, sin palabras inventadas ni pegadas de forma rara). Revísalos UNO A UNO antes de responder y descarta cualquiera que no esté perfecto. Si usas un año, que sea ${anioActual}; si el año no aporta, no lo pongas.` : ""}${bloqueMencion}`;
 
     // Con imagen en la primera pasada: pedimos JSON {texto, descripcion} para
     // guardar una lectura corta de la foto y reusarla en variantes posteriores.
