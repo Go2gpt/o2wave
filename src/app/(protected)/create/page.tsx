@@ -102,6 +102,9 @@ function CreateInner() {
   const [fotoError, setFotoError] = useState("");
   const [modoFoto, setModoFoto] = useState<"propia" | "integrada" | "vision">("propia"); // cómo usar la foto
   const [idiomaPost, setIdiomaPost] = useState<"es" | "ca" | "en">("es"); // idioma de salida del texto
+  // Modo de creación: "completo" (texto + imagen, como siempre) o "solo_texto"
+  // (título + foto → copy en 3 idiomas × 4 tonos, sin imagen).
+  const [modoCreacion, setModoCreacion] = useState<"completo" | "solo_texto">("completo");
   const fotoInputRef = useRef<HTMLInputElement>(null);
   // Perfil de demo (solo admin). Default Neutral en cada carga (no se restaura).
   const [demoPerfil, setDemoPerfil] = useState<"neutral" | "ong" | "empresa" | "creator">("neutral");
@@ -175,10 +178,61 @@ function CreateInner() {
   };
 
   // En modo visión el tema es opcional (la IA lo infiere de la foto).
-  const temaOpcional = !!fotoPropia && modoFoto === "vision" && puedeIntegrar;
+  const temaOpcional = modoCreacion === "solo_texto" ? !!fotoPropia : (!!fotoPropia && modoFoto === "vision" && puedeIntegrar);
+
+  // Modo "Solo texto": llama al endpoint que genera 3 idiomas × 4 tonos analizando
+  // la foto, guarda el post con las variantes (sin imagen) y navega al resultado.
+  const handleGenerarSoloTexto = async () => {
+    if (!form.tema.trim() && !fotoPropia) return;
+    if (limiteAlcanzado) return;
+    setError(""); setLoading(true);
+    setGenSegs(0);
+    genTimer.current = setInterval(() => setGenSegs((s) => s + 1), 1000);
+    try {
+      const fd = new FormData();
+      fd.append("payload", JSON.stringify({
+        nombreOrganizacion: form.nombreOrganizacion,
+        tipoOrganizacion: form.tipoOrganizacion,
+        redSocial: form.redSocial,
+        tema: form.tema,
+        incluirHashtags: form.incluirHashtags,
+        incluirEmojis: form.incluirEmojis,
+      }));
+      if (fotoPropia) fd.append("imagen", fotoPropia);
+      const res = await fetch("/api/generate-text-solo", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        const codigosGating = ["plan_suspendido", "feature_no_disponible", "limite_gratis_alcanzado"];
+        if (codigosGating.includes(data?.error)) { setBloqueoMsg(data.mensaje || "Esta función no está disponible en tu plan."); setLoading(false); return; }
+        throw new Error(data?.mensaje || data?.error || "Error generando el texto");
+      }
+      const variantes = data.variantes as Record<string, Record<string, string>>;
+      const textoActivo = variantes?.es?.Cercano || Object.values(variantes?.es || {})[0] || variantes?.ca?.Cercano || "";
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data: saved } = await supabase.from("generated_posts").insert({
+        user_id: user?.id,
+        red_social: form.redSocial,
+        formato: form.formatoInstagram,
+        texto: textoActivo,
+        imagen_url: null,
+        tema: form.tema,
+        tono: "Cercano",
+        tipo_entidad: form.tipoOrganizacion,
+        nombre_entidad: form.nombreOrganizacion,
+        variantes_texto: variantes,
+      }).select().single();
+      router.push(`/result?id=${saved?.id}`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Error generando el texto");
+    } finally {
+      if (genTimer.current) { clearInterval(genTimer.current); genTimer.current = null; }
+      setLoading(false);
+    }
+  };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (modoCreacion === "solo_texto") { await handleGenerarSoloTexto(); return; }
     if (!form.nombreOrganizacion.trim()) return;
     if (!form.tema.trim() && !temaOpcional) return;
     if (limiteAlcanzado) return;
@@ -361,6 +415,28 @@ function CreateInner() {
       )}
 
       <form onSubmit={handleGenerate} className="px-5 space-y-4 pb-4">
+        {/* Modo de creación: texto + imagen (completo) o solo el texto */}
+        <div className="bg-white rounded-2xl p-1.5 shadow-sm flex gap-1.5">
+          {([["completo", "✨ Texto + imagen"], ["solo_texto", "✍️ Solo el texto"]] as const).map(([val, lbl]) => {
+            const activo = modoCreacion === val;
+            return (
+              <button key={val} type="button" onClick={() => setModoCreacion(val)}
+                className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-all active:scale-95"
+                style={activo ? { backgroundColor: "#f9b23b", color: "#fff" } : { backgroundColor: "transparent", color: "#9ca3af" }}>
+                {lbl}
+              </button>
+            );
+          })}
+        </div>
+        {modoCreacion === "solo_texto" && (
+          <div className="rounded-xl px-3 py-2.5 flex items-start gap-2" style={{ backgroundColor: "#fff8ef", border: "1px solid #fde4bf" }}>
+            <span className="text-base leading-none">✍️</span>
+            <p className="text-xs leading-relaxed" style={{ color: "#92600f" }}>
+              Pon un <strong>título o motivo</strong> y, si quieres, <strong>tu foto</strong>: o2Wave analiza la imagen y te escribe el texto en <strong>3 idiomas</strong> (ES·CA·EN) y varios <strong>tonos</strong> para que elijas. Sin generar imágenes.
+            </p>
+          </div>
+        )}
+
         {/* Nombre */}
         <div className="bg-white rounded-2xl p-4 shadow-sm">
           <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">
@@ -399,7 +475,7 @@ function CreateInner() {
             })}
           </div>
 
-          {form.redSocial === "Instagram" && (
+          {form.redSocial === "Instagram" && modoCreacion === "completo" && (
             <div className="mt-3 pt-3 border-t border-gray-100">
               <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Formato</p>
               <div className="flex gap-2">
@@ -472,7 +548,7 @@ function CreateInner() {
 
         {/* Tema */}
         <div className="bg-white rounded-2xl p-4 shadow-sm">
-          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">¿Sobre qué publicar?{temaOpcional ? " (opcional)" : ""}</label>
+          <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">{modoCreacion === "solo_texto" ? "Título o motivo del post" : "¿Sobre qué publicar?"}{temaOpcional ? " (opcional)" : ""}</label>
           <textarea value={form.tema} onChange={e => set("tema", e.target.value)}
             rows={3}
             placeholder={temaOpcional ? "(opcional) Añade un ángulo o déjalo vacío para que la IA decida desde la foto" : "Describe el tema o mensaje que quieres comunicar..."}
@@ -480,7 +556,8 @@ function CreateInner() {
             className="w-full border-2 border-gray-100 rounded-xl px-3.5 py-2.5 text-sm font-medium focus:outline-none resize-none transition-colors"
             onFocus={e => e.target.style.borderColor = "#f9b23b"}
             onBlur={e => e.target.style.borderColor = "#f3f4f6"} />
-          {/* Idioma de publicación (todos los usuarios). Default ES. */}
+          {/* Idioma de publicación. En "Solo texto" no se elige aquí: se generan los 3 (ES/CA/EN). */}
+          {modoCreacion === "completo" && (
           <div className="mt-3 pt-3 border-t border-gray-100">
             <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Idioma de publicación</label>
             <div className="flex gap-2">
@@ -493,10 +570,37 @@ function CreateInner() {
               ))}
             </div>
           </div>
+          )}
         </div>
 
-        {/* Estilo de imagen: foto IA o banner de marca tipográfico. No TikTok (genera guion). */}
-        {form.redSocial !== "TikTok" && (
+        {/* Solo texto: tu foto (opcional) para que la IA la analice y escriba el mejor texto. */}
+        {modoCreacion === "solo_texto" && (
+          <div className="bg-white rounded-2xl p-4 shadow-sm">
+            <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Tu foto (opcional)</label>
+            <p className="text-xs text-gray-400 mb-3">o2Wave la analiza para que el texto encaje con tu imagen. JPG, PNG o HEIC.</p>
+            {fotoPropia && fotoPreview ? (
+              <div className="flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={fotoPreview} alt="Tu foto" className="w-20 h-20 rounded-xl object-cover border-2" style={{ borderColor: "#f9b23b" }} />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-gray-700 truncate">{fotoPropia.name}</p>
+                  <button type="button" onClick={quitarFoto} className="text-sm font-bold" style={{ color: "#dc2743" }}>Quitar</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" onClick={() => fotoInputRef.current?.click()}
+                className="px-4 py-2.5 rounded-xl border-2 text-sm font-bold transition-all active:scale-95"
+                style={{ borderColor: "#f9b23b", color: "#f9b23b" }}>
+                📷 Subir mi foto
+              </button>
+            )}
+            {fotoError && <p className="text-xs text-red-600 font-medium mt-2">⚠️ {fotoError}</p>}
+            <input ref={fotoInputRef} type="file" accept="image/jpeg,image/png,image/heic,image/heif,.heic,.heif" onChange={elegirFoto} className="hidden" />
+          </div>
+        )}
+
+        {/* Estilo de imagen: foto IA o banner de marca tipográfico. No TikTok (genera guion). Solo modo completo. */}
+        {form.redSocial !== "TikTok" && modoCreacion === "completo" && (
           <div className="bg-white rounded-2xl p-4 shadow-sm">
             <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Estilo de imagen</label>
             <div className="flex gap-2">
@@ -558,8 +662,8 @@ function CreateInner() {
           </div>
         )}
 
-        {/* Tu foto (opcional): si la sube, se salta la generación IA. Solo con estilo Foto IA. No TikTok. */}
-        {form.redSocial !== "TikTok" && estiloImagen === "foto" && (
+        {/* Tu foto (opcional): si la sube, se salta la generación IA. Solo con estilo Foto IA. No TikTok. Solo modo completo. */}
+        {form.redSocial !== "TikTok" && estiloImagen === "foto" && modoCreacion === "completo" && (
           <div className="bg-white rounded-2xl p-4 shadow-sm">
             <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Tu foto (opcional)</label>
             <p className="text-xs text-gray-400 mb-3">
@@ -633,8 +737,8 @@ function CreateInner() {
           </div>
         )}
 
-        {/* Tono (genérico — TikTok usa su propio Tono en su bloque) */}
-        {form.redSocial !== "TikTok" && (
+        {/* Tono (genérico — TikTok usa su propio Tono en su bloque). En "Solo texto" el tono se elige en el resultado. */}
+        {form.redSocial !== "TikTok" && modoCreacion === "completo" && (
         <div className="bg-white rounded-2xl p-4 shadow-sm">
           <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">Tono</label>
           <div className="flex gap-2 flex-wrap">
@@ -696,7 +800,7 @@ function CreateInner() {
           <button type="submit" disabled={!form.nombreOrganizacion.trim() || (!form.tema.trim() && !temaOpcional)}
             className="w-full py-4 rounded-2xl font-bold text-white text-base disabled:opacity-40 transition-all active:scale-[0.98]"
             style={{ backgroundColor: "#f9b23b" }}>
-            Generar contenido
+            {modoCreacion === "solo_texto" ? "Generar texto" : "Generar contenido"}
           </button>
         )}
       </form>
