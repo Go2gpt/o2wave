@@ -86,6 +86,8 @@ export interface GeneratedPost {
   nombre_entidad?: string;
   guion_tiktok?: GuionTikTok | null;
   foto_integrada?: boolean | null; // imagen generada integrando una foto del usuario (Pro)
+  // Modo "Solo texto": variantes del copy por idioma (es/ca/en) y tono. Si está presente, es un post solo-texto (sin imagen).
+  variantes_texto?: Record<string, Record<string, string>> | null;
   created_at: string;
 }
 

@@ -25,6 +25,10 @@ function ResultContent() {
   const [post, setPost] = useState<GeneratedPost | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  // Modo "Solo texto": idioma y tono seleccionados para mostrar la variante.
+  const [idiomaSel, setIdiomaSel] = useState<"es" | "ca" | "en">("es");
+  const [tonoSel, setTonoSel] = useState("Cercano");
+  const [genVar, setGenVar] = useState<string | null>(null); // combo "idioma:tono" generándose bajo demanda
   const [regenImg, setRegenImg] = useState(false);
   const [regenTxt, setRegenTxt] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -62,6 +66,10 @@ function ResultContent() {
         setPost(data);
         setLoading(false);
         if (data) setHeadline((params.get("titular") || data.tema || "").slice(0, 100));
+        // Solo texto: arranca en la combinación que ya se generó.
+        const meta = data?.variantes_texto?._meta as { idioma0?: string; tono0?: string } | undefined;
+        if (meta?.idioma0) setIdiomaSel(meta.idioma0 as "es" | "ca" | "en");
+        if (meta?.tono0) setTonoSel(meta.tono0);
       });
   }, [id, router, supabase, params]);
 
@@ -419,6 +427,58 @@ function ResultContent() {
 
   const isStory = post.formato === "Story 9:16";
   const isTikTok = post.red_social === "TikTok";
+  // Modo "Solo texto": el post trae las variantes de idioma × tono y no tiene imagen.
+  const variantes = post.variantes_texto || null;
+  const esSoloTexto = !!variantes;
+  const IDIOMAS_SEL: [("es" | "ca" | "en"), string][] = [["es", "ES"], ["ca", "CA"], ["en", "EN"]];
+  const TONOS_SEL = ["Motivador", "Informativo", "Cercano", "Urgente"];
+  const comboKey = (i: string, t: string) => `${i}:${t}`;
+  // Cambia la variante mostrada. Si ya existe, es instantánea; si no, la genera
+  // bajo demanda (analizando la lectura guardada de la foto), la guarda y la cachea.
+  const elegirVariante = async (idioma: "es" | "ca" | "en", tono: string) => {
+    if (!post) return;
+    setIdiomaSel(idioma);
+    setTonoSel(tono);
+    const cached = variantes?.[idioma]?.[tono];
+    if (cached) { setPost(p => p ? { ...p, texto: cached } : p); return; }
+    if (genVar) return; // ya hay una generándose
+    setGenVar(comboKey(idioma, tono));
+    try {
+      const meta = (variantes?._meta || {}) as { descripcion?: string; demo?: string };
+      const res = await fetch("/api/generate-text-solo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nombreOrganizacion: post.nombre_entidad || "",
+          tipoOrganizacion: post.tipo_entidad || "ong",
+          redSocial: post.red_social,
+          tema: post.tema || "",
+          idioma, tono,
+          descripcionImagen: meta.descripcion || "",
+          demo_profile: meta.demo || undefined,
+          primera: false,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.texto) {
+        setToast({ message: data?.mensaje || "No se pudo generar esa versión. Inténtalo de nuevo.", type: "error" });
+        return;
+      }
+      const texto = String(data.texto);
+      setPost(p => {
+        if (!p) return p;
+        const prev = (p.variantes_texto || {}) as Record<string, Record<string, string>>;
+        const nextVar = { ...prev, [idioma]: { ...(prev[idioma] || {}), [tono]: texto } };
+        // Persistir la variante nueva (sin bloquear la UI).
+        void supabase.from("generated_posts").update({ variantes_texto: nextVar, texto }).eq("id", p.id);
+        return { ...p, texto, variantes_texto: nextVar };
+      });
+    } catch {
+      setToast({ message: "No se pudo generar esa versión. Inténtalo de nuevo.", type: "error" });
+    } finally {
+      setGenVar(null);
+    }
+  };
   // Banner de marca (prefijo banner- en el fichero): imagen FINAL, sin editor de
   // titular superpuesto y sin recompose — se descarga/comparte tal cual.
   const esBanner = /\/banner-/.test(post.imagen_url || "");
@@ -441,11 +501,11 @@ function ResultContent() {
           {RED_LABELS[post.red_social]}
         </span>
         {post.formato && <span className="text-xs font-semibold px-3 py-1 rounded-full bg-gray-100 text-gray-500">{post.formato === "Story 9:16" ? "Story" : "Post"}</span>}
-        <span className="text-xs font-semibold px-3 py-1 rounded-full bg-gray-100 text-gray-500">{post.tono}</span>
+        <span className="text-xs font-semibold px-3 py-1 rounded-full bg-gray-100 text-gray-500">{esSoloTexto ? `${idiomaSel.toUpperCase()} · ${tonoSel}` : post.tono}</span>
       </div>
 
       {/* Image block */}
-      {!isTikTok && (
+      {!isTikTok && !esSoloTexto && (
         <>
         <div className="bg-white rounded-2xl overflow-hidden shadow-sm mb-4">
           {/* Cada red en su formato nativo: Post 4:5 (1080×1350), Story 9:16, Facebook/WhatsApp como antes. */}
@@ -767,8 +827,47 @@ function ResultContent() {
       <div className="bg-white rounded-2xl shadow-sm mb-4 overflow-hidden">
         <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
           <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wide">Texto generado</h3>
-          {regenTxt && <span className="flex items-center gap-1 text-xs text-gray-400"><Spinner size={3} color="gray-400" />Generando...</span>}
+          {(regenTxt || genVar) && <span className="flex items-center gap-1 text-xs text-gray-400"><Spinner size={3} color="gray-400" />Generando...</span>}
         </div>
+
+        {/* Solo texto: selector de idioma y tono. Se genera bajo demanda al tocar; si ya se vio, instantáneo. */}
+        {esSoloTexto && (
+          <div className="px-4 pt-3 pb-1 space-y-3">
+            <div>
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Idioma</p>
+              <div className="flex gap-2">
+                {IDIOMAS_SEL.map(([val, lbl]) => {
+                  const activo = idiomaSel === val;
+                  const cargando = genVar === `${val}:${tonoSel}`;
+                  return (
+                    <button key={val} type="button" disabled={!!genVar} onClick={() => elegirVariante(val, tonoSel)}
+                      className="px-4 py-2 rounded-full border-2 text-sm font-semibold transition-all active:scale-95 disabled:opacity-60 inline-flex items-center gap-1.5"
+                      style={activo ? { borderColor: "#f9b23b", backgroundColor: "#fff8ef", color: "#f9b23b" } : { borderColor: "#e5e7eb", color: "#9ca3af" }}>
+                      {cargando && <Spinner size={3} color="gray-400" />}{lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Tono</p>
+              <div className="flex gap-2 flex-wrap">
+                {TONOS_SEL.map((t) => {
+                  const activo = tonoSel === t;
+                  const cargando = genVar === `${idiomaSel}:${t}`;
+                  return (
+                    <button key={t} type="button" disabled={!!genVar} onClick={() => elegirVariante(idiomaSel, t)}
+                      className="px-3.5 py-2 rounded-full border-2 text-xs font-bold transition-all active:scale-95 disabled:opacity-60 inline-flex items-center gap-1.5"
+                      style={activo ? { borderColor: "#f9b23b", backgroundColor: "#fff8ef", color: "#f9b23b" } : { borderColor: "#e5e7eb", color: "#6b7280" }}>
+                      {cargando && <Spinner size={3} color="gray-400" />}{t}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="px-4 py-3">
           <pre className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap" style={{ fontFamily: "inherit" }}>
             {limpiarMarkdown(post.texto || "")}
@@ -779,9 +878,14 @@ function ResultContent() {
           <button onClick={copyText} className={btn} style={copied ? { borderColor: "#93bf30", backgroundColor: "#f0f7e6", color: "#93bf30" } : btnStyle}>
             {copied ? "✓ Copiado" : "📋 Copiar"}
           </button>
-          <button onClick={downloadText} className={btn} style={btnStyle}>↓ Texto</button>
-          <button onClick={regenerateText} disabled={regenTxt} className={btn} style={btnStyle}>↻ Regenerar texto</button>
+          {!esSoloTexto && <button onClick={downloadText} className={btn} style={btnStyle}>↓ Texto</button>}
+          {!esSoloTexto && <button onClick={regenerateText} disabled={regenTxt} className={btn} style={btnStyle}>↻ Regenerar texto</button>}
         </div>
+        {esSoloTexto && (
+          <p className="px-4 pb-3 -mt-1 text-[11px] text-gray-400 flex items-center gap-1.5">
+            <span>🚀</span> Muy pronto podrás publicar directo en tus redes desde aquí.
+          </p>
+        )}
       </div>
       )}
     </div>
