@@ -313,7 +313,8 @@ async function piezaDato(): Promise<Pieza | null> {
 
 Escribe el CUERPO (sin CTA, sin hashtags, sin la línea de fuente) de un post de o2Wave que ancla autoridad con un dato REAL. NO vender directamente.
 Dato exacto a comunicar (no lo alteres ni redondees): "${d.frase}"
-Estructura: presenta el dato con naturalidad y añade 1-2 frases de contexto útil (por qué importa para comunicar mejor). Voz de marca, tercera persona neutra. NO fuerces "pero con o2Wave todo cambia". Máx ~90 palabras.`;
+Estructura: frases cortas y claras (máx ~20 palabras cada una). (1) El dato, directo. (2) Qué significa en concreto y por qué ayuda a comunicar mejor, con los pies en el suelo. Lenguaje llano, español estándar, voz de marca cercana (tercera persona).
+PROHIBIDO el relleno abstracto y las frases rebuscadas o genéricas. Nada de construcciones tipo "cada mensaje bien construido llega a comunidades que dependen de que alguien les preste atención": si una frase no dice algo concreto y tangible, fuera. NO fuerces "pero con o2Wave todo cambia". Máx ~60 palabras.`;
   const contexto = d.afinidad === "ONG" ? "#TercerSector" : "#RedesSociales";
   // Fuente OBLIGATORIA al final, antes del CTA.
   const texto = await cuerpoValido(prompt, "piezaDato", (b) => `${b}\n\n(Fuente: ${d.fuente}, ${d.anio})\n\n${cta}`);
