@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generarImagenIA } from "@/lib/imageGen";
-import { composeImage, bannerMarca } from "@/lib/composeImage";
+import { composeImage, bannerMarca, type BannerVariante } from "@/lib/composeImage";
 import { proximaPublicacion } from "@/lib/autopost/schedule";
 import { construirPieza, featuresCandidatas, validarCopy, type Pieza } from "@/lib/autopost/tipos";
 import { reservarSiguiente, type EstadoCiclo } from "@/lib/autopost/rotacion";
@@ -232,6 +232,15 @@ async function estamparTitular(imageBuffer: Buffer, caption: string): Promise<Bu
 const TIPOS_BANNER = new Set(["piezaDato", "piezaEducativa"]);
 const PILL_POR_TIPO: Record<string, string> = { piezaDato: "Dato", piezaEducativa: "Consejo" };
 
+// Paleta de color de banners (Dato/Consejo). El color ROTA por el subíndice del
+// tipo, así dos banners seguidos —aunque sean del mismo tipo— nunca salen del
+// mismo color (antes estaba cableado en la rotación y TODOS los "Dato" salían
+// azules). Orden pensado para dar variedad en la parrilla; ajustable por Sebas.
+const PALETA_BANNER: BannerVariante[] = ["azul", "verde", "naranja", "lila", "rosa"];
+function colorBanner(entry: EstadoCiclo): BannerVariante {
+  return PALETA_BANNER[(entry.subIndex ?? 0) % PALETA_BANNER.length];
+}
+
 /** Limpia el caption a solo cuerpo (sin CTA/URL/hashtags/fuente/firma). */
 function cuerpoCaption(caption: string): string {
   return (caption || "")
@@ -430,7 +439,7 @@ async function crearPieza(
   try {
     let buffer: Buffer | null = null;
     if (TIPOS_BANNER.has(entry.tipo)) {
-      buffer = await generarBanner(pieza.texto, entry.tipo, { variante: entry.color });
+      buffer = await generarBanner(pieza.texto, entry.tipo, { variante: colorBanner(entry) });
     }
     if (!buffer) { // resto de tipos, o fallback si el banner falla
       const gen = await generarImagenIA(pieza.img, "4:5"); // 1080×1350: óptimo IG feed + FB cross-post (Sebas 04-ago)
