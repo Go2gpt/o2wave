@@ -53,23 +53,34 @@ export async function leerPiezas(admin: SupabaseClient, userId: string, fechas: 
   return unaPorFecha((data || []) as PiezaDiaria[], fechas);
 }
 
-/** Genera la pieza de una fecha e inserta la fila. Lanza si falla. */
-export async function generarEInsertar(admin: SupabaseClient, userId: string, fecha: string, rotIdx: number): Promise<void> {
-  const contenido = await generarContenidoDia(admin, userId, fecha, rotIdx);
+/** Genera la pieza de una fecha e inserta la fila. Devuelve el contenido. Lanza si falla. */
+export async function generarEInsertar(
+  admin: SupabaseClient, userId: string, fecha: string, rotIdx: number,
+  opts: { evitarTipo?: string } = {},
+): Promise<PackDia> {
+  const contenido = await generarContenidoDia(admin, userId, fecha, rotIdx, opts);
   const { error } = await admin.from("piezas_diarias")
     .insert({ user_id: userId, fecha, estado: "generada", contenido });
   if (error) throw new Error(error.message);
+  return contenido;
 }
 
 /** Asegura piezas activas para las fechas; genera solo las que falten.
+ *  Fuerza variedad: cada pieza nueva evita el tipo de la anterior (hoy≠mañana).
  *  Tolerante: un fallo en una fecha no impide la otra. Devuelve las activas. */
 export async function asegurarPiezas(admin: SupabaseClient, userId: string, fechas: string[]): Promise<PiezaDiaria[]> {
+  let tipoPrevio: string | undefined;
   for (const fecha of fechas) {
     const { data: existe } = await admin.from("piezas_diarias")
-      .select("id").eq("user_id", userId).eq("fecha", fecha).neq("estado", "descartada").limit(1);
-    if (existe && existe.length) continue;
+      .select("id, contenido").eq("user_id", userId).eq("fecha", fecha).neq("estado", "descartada").limit(1);
+    if (existe && existe.length) {
+      const c = (existe[0] as { contenido?: PackDia }).contenido;
+      if (c?.tipo_contenido) tipoPrevio = c.tipo_contenido;
+      continue;
+    }
     try {
-      await generarEInsertar(admin, userId, fecha, rotIdxDe(fecha));
+      const dia = await generarEInsertar(admin, userId, fecha, rotIdxDe(fecha), { evitarTipo: tipoPrevio });
+      if (dia.tipo_contenido) tipoPrevio = dia.tipo_contenido;
     } catch (e) {
       console.error(`asegurarPiezas: fallo ${userId} ${fecha}:`, e instanceof Error ? e.message : e);
     }
@@ -88,10 +99,14 @@ export async function caducarPasadas(admin: SupabaseClient, userId: string, hoy:
 /** Regenera (sustituye) la pieza activa de una fecha: descarta la actual y crea
  *  otra, rotando el tipo para que no salga igual. */
 export async function regenerarPieza(admin: SupabaseClient, userId: string, fecha: string): Promise<void> {
+  const { data: activa } = await admin.from("piezas_diarias")
+    .select("contenido").eq("user_id", userId).eq("fecha", fecha).neq("estado", "descartada")
+    .order("created_at", { ascending: false }).limit(1);
+  const tipoActual = (activa?.[0] as { contenido?: PackDia } | undefined)?.contenido?.tipo_contenido;
   const { count } = await admin.from("piezas_diarias")
     .select("id", { count: "exact", head: true }).eq("user_id", userId).eq("fecha", fecha);
   await admin.from("piezas_diarias")
     .update({ estado: "descartada", updated_at: new Date().toISOString() })
     .eq("user_id", userId).eq("fecha", fecha).neq("estado", "descartada");
-  await generarEInsertar(admin, userId, fecha, rotIdxDe(fecha) + (count || 0));
+  await generarEInsertar(admin, userId, fecha, rotIdxDe(fecha) + (count || 0), { evitarTipo: tipoActual });
 }

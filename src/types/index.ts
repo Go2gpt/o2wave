@@ -60,6 +60,9 @@ export interface Colaboracion {
   descripcion_imagen_base: string;
   tipo_relacion: TipoRelacion;
   recurrente: boolean;
+  /** Fotos REALES de la entidad (web/Insta). Las colaboraciones NUNCA usan foto
+   *  inventada por IA: si hay fotos reales se usa una, si no se usa un banner. */
+  imagenes_reales?: string[];
 }
 
 export interface BrandIdentity {

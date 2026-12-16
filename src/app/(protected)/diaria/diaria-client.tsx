@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Logo from "@/components/Logo";
@@ -12,6 +12,19 @@ import type { PiezaDiaria } from "@/lib/diaria";
 
 const TIPO_BADGE: Record<string, string> = { instagram: "📸 Instagram", facebook: "👥 Facebook", x: "𝕏 X", linkedin: "💼 LinkedIn", tiktok: "🎵 TikTok" };
 const RED_MAP: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", x: "X", linkedin: "LinkedIn", tiktok: "TikTok" };
+
+// Paleta de color del banner (misma que la parrilla de go2.bcn). Naranja = genérico/
+// corporativo · Lila = mujer · Verde = naturaleza · Azul = salud · Rosa = diversidad · Rojo = VIH/sida.
+const COLORES_UI: { id: string; label: string; dot: string }[] = [
+  { id: "dark", label: "Oscuro", dot: "#101010" },
+  { id: "light", label: "Claro", dot: "#f7f2e4" },
+  { id: "naranja", label: "Naranja", dot: "#F5A61C" },
+  { id: "lila", label: "Lila", dot: "#7B4FB7" },
+  { id: "verde", label: "Verde", dot: "#357C39" },
+  { id: "azul", label: "Azul", dot: "#2B6FB2" },
+  { id: "rosa", label: "Rosa", dot: "#B83576" },
+  { id: "rojo", label: "Rojo", dot: "#E30613" },
+];
 
 function etiquetaDia(fecha: string, cual: "hoy" | "manana"): string {
   const d = new Date(fecha + "T12:00:00");
@@ -31,10 +44,13 @@ function PiezaCard({ pieza, cual, onCambio, setToast }: {
 }) {
   const d = pieza.contenido;
   const red = RED_MAP[d.tipo] || "Instagram";
-  const [busy, setBusy] = useState<null | "regenerar" | "descartar" | "guardar" | "compartir">(null);
+  const [busy, setBusy] = useState<null | "regenerar" | "descartar" | "guardar" | "compartir" | "recolor" | "foto">(null);
   const [editando, setEditando] = useState(false);
+  const [fotoMenu, setFotoMenu] = useState(false);
   const [titular, setTitular] = useState(d.titular || "");
   const [texto, setTexto] = useState(d.texto || "");
+  const camaraRef = useRef<HTMLInputElement>(null);
+  const archivoRef = useRef<HTMLInputElement>(null);
 
   const marcar = async (estado: "programada" | "publicada") => {
     try {
@@ -101,6 +117,45 @@ function PiezaCard({ pieza, cual, onCambio, setToast }: {
     setToast({ message: "Texto copiado. Pega en tu red para publicar.", type: "info" });
   };
 
+  const recolor = async (color: string) => {
+    setBusy("recolor");
+    try {
+      const res = await fetch("/api/diaria/recolor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: pieza.id, color }) });
+      if (!res.ok) throw new Error((await res.json()).error || "Error");
+      setToast({ message: "Color aplicado", type: "success" });
+      onCambio();
+    } catch (e) { setToast({ message: `Error: ${e instanceof Error ? e.message : "fallo"}`, type: "error" }); }
+    finally { setBusy(null); }
+  };
+
+  const crearIA = async () => {
+    setFotoMenu(false);
+    setBusy("foto");
+    try {
+      const res = await fetch("/api/diaria/foto", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: pieza.id }) });
+      if (!res.ok) throw new Error((await res.json()).error || "Error");
+      setToast({ message: "Foto IA generada", type: "success" });
+      onCambio();
+    } catch (e) { setToast({ message: `Error: ${e instanceof Error ? e.message : "fallo"}`, type: "error" }); }
+    finally { setBusy(null); }
+  };
+
+  const subirFoto = async (file: File | null | undefined) => {
+    setFotoMenu(false);
+    if (!file) return;
+    setBusy("foto");
+    try {
+      const fd = new FormData();
+      fd.append("id", pieza.id);
+      fd.append("foto", file);
+      const res = await fetch("/api/diaria/subir-foto", { method: "POST", body: fd });
+      if (!res.ok) throw new Error((await res.json()).error || "Error");
+      setToast({ message: "Foto añadida", type: "success" });
+      onCambio();
+    } catch (e) { setToast({ message: `Error: ${e instanceof Error ? e.message : "fallo"}`, type: "error" }); }
+    finally { setBusy(null); if (camaraRef.current) camaraRef.current.value = ""; if (archivoRef.current) archivoRef.current.value = ""; }
+  };
+
   const badge = pieza.estado === "programada" ? { t: "🗓️ Programada", c: "#1f5a96" }
     : pieza.estado === "publicada" ? { t: "✓ Publicada", c: "#3f6212" } : null;
 
@@ -145,6 +200,36 @@ function PiezaCard({ pieza, cual, onCambio, setToast }: {
               <button onClick={compartir} disabled={busy === "compartir"} className="px-3 py-1.5 rounded-lg text-xs font-bold text-white active:scale-95 disabled:opacity-50" style={{ backgroundColor: "#93bf30" }}>{busy === "compartir" ? "…" : "📤 Compartir"}</button>
               <button onClick={descartar} disabled={busy === "descartar"} className="px-3 py-1.5 rounded-lg text-xs font-bold active:scale-95 disabled:opacity-50" style={{ color: "#ef4444" }}>🗑️ Descartar</button>
             </div>
+
+            {d.tipo !== "tiktok" && (
+              <div className="mt-3 pt-3 border-t border-gray-100">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-bold text-gray-400 mr-1">Color</span>
+                  {COLORES_UI.map((c) => (
+                    <button key={c.id} onClick={() => recolor(c.id)} disabled={busy === "recolor"} title={c.label}
+                      className="w-6 h-6 rounded-full border-2 active:scale-90 disabled:opacity-50"
+                      style={{ backgroundColor: c.dot, borderColor: c.id === "light" ? "#e5e7eb" : "transparent" }} />
+                  ))}
+                </div>
+                <div className="mt-2">
+                  <button onClick={() => setFotoMenu((v) => !v)} disabled={busy === "foto"}
+                    className="px-3 py-1.5 rounded-lg border-2 text-xs font-bold active:scale-95 disabled:opacity-50"
+                    style={{ borderColor: "#e5e7eb", color: "#374151" }}>
+                    {busy === "foto" ? "Procesando…" : "📷 Poner foto"}
+                  </button>
+                  {fotoMenu && busy !== "foto" && (
+                    <div className="mt-2 flex gap-2 flex-wrap">
+                      <button onClick={() => camaraRef.current?.click()} className="px-3 py-1.5 rounded-lg border-2 text-xs font-bold active:scale-95" style={{ borderColor: "#e5e7eb", color: "#374151" }}>📸 Cámara</button>
+                      <button onClick={() => archivoRef.current?.click()} className="px-3 py-1.5 rounded-lg border-2 text-xs font-bold active:scale-95" style={{ borderColor: "#e5e7eb", color: "#374151" }}>🖼️ Archivos</button>
+                      <button onClick={crearIA} className="px-3 py-1.5 rounded-lg border-2 text-xs font-bold active:scale-95" style={{ borderColor: "#e5e7eb", color: "#374151" }}>✨ Crear IA</button>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-gray-400 mt-1.5">Por defecto es un banner (más rápido). Para colaboraciones usa una foto <b>real</b> (cámara o archivos), no IA.</p>
+                </div>
+                <input ref={camaraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => subirFoto(e.target.files?.[0])} />
+                <input ref={archivoRef} type="file" accept="image/*" className="hidden" onChange={(e) => subirFoto(e.target.files?.[0])} />
+              </div>
+            )}
           </>
         )}
       </div>
