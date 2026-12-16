@@ -127,6 +127,9 @@ export async function crearBorradorAnuncio(
   if (d.interesesIds && d.interesesIds.length) {
     targeting.flexible_spec = [{ interests: d.interesesIds.map((id) => ({ id })) }];
   }
+  // Meta obliga a declarar el Advantage+ audience (0 = usar nuestro público tal
+  // cual; 1 = dejar que Meta lo amplíe). Lo fijamos en 0 para control del test.
+  targeting.targeting_automation = { advantage_audience: 0 };
   const adset = await mPost<{ id: string }>(`/${acct}/adsets`, {
     name: `${d.nombre} — conjunto`,
     campaign_id: campaign.id,
