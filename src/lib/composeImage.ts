@@ -349,9 +349,13 @@ export interface BannerOptions {
   titulo: string;
   subtitulo?: string | null;
   organizacion?: string | null;
+  /** Modo anuncio: botón CTA (naranja) bajo el subtítulo. Opcional; sin él, banner de siempre. */
+  cta?: string | null;
+  /** Modo anuncio: pie con la marca "O²Wave" (O² verde + Wave naranja) + destino, en vez de organizacion. */
+  marcaO2Wave?: { destino?: string } | null;
 }
 
-export async function bannerMarca({ aspectRatio, variante, pill, titulo, subtitulo, organizacion }: BannerOptions): Promise<Buffer> {
+export async function bannerMarca({ aspectRatio, variante, pill, titulo, subtitulo, organizacion, cta, marcaO2Wave }: BannerOptions): Promise<Buffer> {
   const { w: width, h: height } = DIMS[aspectRatio] || DIMS["4:5"];
   const c = BANNER_COLORS[variante] || BANNER_COLORS.dark;
   const margin = Math.round(width * 0.074);
@@ -407,7 +411,27 @@ export async function bannerMarca({ aspectRatio, variante, pill, titulo, subtitu
   let footH = dotH, orgBuf: Buffer | null = null, orgW = 0;
   const org = (organizacion || "").trim();
   const gapOrg = Math.round(width * 0.02);
-  if (org) {
+  if (marcaO2Wave) {
+    // Firma de marca o2Wave: "O²" verde + "Wave" naranja (+ destino en el color del pie).
+    const mf = Math.round(width * 0.034);
+    const o2 = await renderLineas(["O²"], mf, "#93bf30", "left");
+    const wave = await renderLineas(["Wave"], mf, "#F5A61C", "left");
+    const dest = soloGlifos(marcaO2Wave.destino || "");
+    const destBuf = dest ? await renderLineas([`· ${dest}`], Math.round(width * 0.024), c.org, "left") : null;
+    const [mo, mw, md] = await Promise.all([sharp(o2).metadata(), sharp(wave).metadata(), destBuf ? sharp(destBuf).metadata() : null]);
+    const gapD = Math.round(width * 0.015);
+    const w1 = mo.width || 0, w2 = mw.width || 0, w3 = md?.width || 0;
+    const h = Math.max(mo.height || mf, mw.height || mf, md?.height || 0);
+    const totalW = w1 + w2 + (destBuf ? gapD + w3 : 0);
+    const marcaLayers: sharp.OverlayOptions[] = [
+      { input: o2, top: 0, left: 0 },
+      { input: wave, top: 0, left: w1 },
+    ];
+    if (destBuf) marcaLayers.push({ input: destBuf, top: Math.max(0, Math.round((h - (md?.height || 0)) / 2)), left: w1 + w2 + gapD });
+    orgBuf = await sharp({ create: { width: Math.max(1, totalW), height: Math.max(1, h), channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite(marcaLayers).png().toBuffer();
+    orgW = totalW; footH = Math.max(footH, h);
+  } else if (org) {
     const orgFont = Math.round(width * 0.026);
     orgBuf = await renderLineas([org], orgFont, c.org, "left");
     const oMeta = await sharp(orgBuf).metadata();
@@ -422,14 +446,29 @@ export async function bannerMarca({ aspectRatio, variante, pill, titulo, subtitu
 
   // Bloque (titular + regla + subtítulo) centrado entre el pill y el pie → el
   // espacio negativo se reparte arriba y abajo (equilibrado, estilo editorial).
+  // Botón CTA (opcional, modo anuncio): pastilla naranja con texto oscuro.
+  let ctaBtn: Buffer | null = null, ctaW = 0, ctaH = 0;
+  const ctaL = cta ? soloGlifos(cta) : "";
+  if (ctaL) {
+    const cf = Math.round(width * 0.034);
+    const ctaTxt = await renderLineas([ctaL], cf, "#101010", "center");
+    const cm = await sharp(ctaTxt).metadata();
+    const padX = Math.round(cf * 1.3), padY = Math.round(cf * 0.6);
+    ctaW = (cm.width || 100) + padX * 2; ctaH = (cm.height || cf) + padY * 2;
+    const rect = `<svg xmlns="http://www.w3.org/2000/svg" width="${ctaW}" height="${ctaH}"><rect width="${ctaW}" height="${ctaH}" rx="${Math.round(ctaH / 2)}" fill="#F5A61C"/></svg>`;
+    ctaBtn = await sharp(Buffer.from(rect)).composite([{ input: ctaTxt, top: padY, left: padX }]).png().toBuffer();
+  }
+
   const ruleGap = Math.round(height * 0.022), subGap = Math.round(height * 0.014);
-  const blockH = titleH + ruleGap + ruleH + (subBuf ? subGap + subH : 0);
+  const ctaGap = Math.round(height * 0.04);
+  const blockH = titleH + ruleGap + ruleH + (subBuf ? subGap + subH : 0) + (ctaBtn ? ctaGap + ctaH : 0);
   const zoneTop = pillTop + pillH + Math.round(height * 0.035);
   const zoneBot = footTop - Math.round(height * 0.035);
   let y = zoneTop + Math.max(0, Math.round((zoneBot - zoneTop - blockH) / 2));
   layers.push({ input: titleBuf, top: y, left: Math.round((width - titleW) / 2) }); y += titleH + ruleGap;
   layers.push({ input: ruleBuf, top: y, left: Math.round((width - ruleW) / 2) }); y += ruleH + subGap;
-  if (subBuf) layers.push({ input: subBuf, top: y, left: Math.round((width - subW) / 2) });
+  if (subBuf) { layers.push({ input: subBuf, top: y, left: Math.round((width - subW) / 2) }); y += subH; }
+  if (ctaBtn) layers.push({ input: ctaBtn, top: y + ctaGap, left: Math.round((width - ctaW) / 2) });
 
   return sharp({ create: { width, height, channels: 3, background: c.bg } }).composite(layers).png().toBuffer();
 }
