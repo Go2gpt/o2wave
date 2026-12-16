@@ -7,8 +7,14 @@ export const dynamic = "force-dynamic";
 
 /** Modo anuncio (asistido): la app recomienda, el cliente decide y lanza en "Promocionar". */
 export default async function AnunciosPage() {
-  const { data: { session } } = await createClient().auth.getSession();
+  const supabase = createClient();
+  const { data: { session } } = await supabase.auth.getSession();
   if (!session) redirect("/welcome");
+
+  // Solo los admin pueden lanzar automáticamente en Meta (primera prueba first-party).
+  const { data: perfil } = await supabase
+    .from("profiles").select("es_admin").eq("id", session.user.id).maybeSingle();
+  const esAdmin = !!perfil?.es_admin;
 
   return (
     <div className="max-w-lg mx-auto">
@@ -21,7 +27,7 @@ export default async function AnunciosPage() {
           Te preparamos el anuncio de pago: creativo, texto, público y presupuesto. Tú decides y lo lanzas.
         </p>
       </div>
-      <AnunciosCliente />
+      <AnunciosCliente esAdmin={esAdmin} />
     </div>
   );
 }

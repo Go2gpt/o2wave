@@ -106,7 +106,12 @@ async function descargar(url: string, nombre: string) {
   }
 }
 
-export default function AnunciosCliente() {
+type LanzFase = "creando" | "confirmar" | "activando" | "activo" | "error";
+interface Borrador { campaignId: string; adsetId: string; creativeId: string; adId: string; adsManagerUrl: string }
+interface ResumenLanz { importeEur: number; dias: number; eurDia: number; paises: string[]; edad: string }
+interface LanzEstado { fase: LanzFase; borrador?: Borrador; resumen?: ResumenLanz; error?: string }
+
+export default function AnunciosCliente({ esAdmin = false }: { esAdmin?: boolean }) {
   const [perfil, setPerfil] = useState<AnguloAnuncio | null>(null);
   const [objetivo, setObjetivo] = useState<ObjetivoAnuncio>("trafico");
   const [contexto, setContexto] = useState("");
@@ -117,10 +122,12 @@ export default function AnunciosCliente() {
   const [publico, setPublico] = useState<PublicoSugerido | null>(null);
   const [presupuesto, setPresupuesto] = useState<PresupuestoSugerido | null>(null);
   const [copiado, setCopiado] = useState<number | null>(null);
+  // Lanzamiento automático en Meta (solo admin). Estado por variante.
+  const [lanz, setLanz] = useState<Record<number, LanzEstado>>({});
 
   async function generar() {
     if (!perfil) return;
-    setCargando(true); setError(null);
+    setCargando(true); setError(null); setLanz({});
     try {
       const res = await fetch("/api/anuncios", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -195,6 +202,72 @@ export default function AnunciosCliente() {
     if (formato === "4:5") return descargar(url4x5, `anuncio-o2wave-v${i + 1}-feed.png`);
     const u916 = v.imagen916 ?? (await renderizar(i, "9:16"));
     if (u916) await descargar(u916, `anuncio-o2wave-v${i + 1}-stories.png`);
+  }
+
+  // --- Lanzamiento automático en Meta (solo admin) ---
+  // 1) Crea el borrador en Meta SIEMPRE en pausa (no gasta). Devuelve ids + importe.
+  async function lanzar(i: number) {
+    if (!perfil || !publico || !presupuesto || !rec) return;
+    const a = vars[i].actual;
+    setLanz((p) => ({ ...p, [i]: { fase: "creando" } }));
+    try {
+      const res = await fetch("/api/anuncios/lanzar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          angulo: perfil, objetivo, formato: "4:5", color: rec.color, destino: rec.destino,
+          variante: { titular: a.titular, subtitulo: a.subtitulo, cta: a.cta, copy_primario: a.copy_primario, titular_meta: a.titular_meta },
+          publico, presupuesto,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo crear el borrador");
+      setLanz((p) => ({ ...p, [i]: { fase: "confirmar", borrador: data.borrador, resumen: data.resumen } }));
+    } catch (e) {
+      setLanz((p) => ({ ...p, [i]: { fase: "error", error: e instanceof Error ? e.message : "Error" } }));
+    }
+  }
+
+  // 2) Tras confirmar el importe, activa el borrador (aquí SÍ puede empezar a gastar).
+  async function confirmarActivar(i: number) {
+    const L = lanz[i];
+    if (!L?.borrador || !L.resumen) return;
+    setLanz((p) => ({ ...p, [i]: { ...L, fase: "activando", error: undefined } }));
+    try {
+      const res = await fetch("/api/anuncios/activar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          campaignId: L.borrador.campaignId, adsetId: L.borrador.adsetId, adId: L.borrador.adId,
+          confirmarImporte: true, importeEur: L.resumen.importeEur,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo activar");
+      setLanz((p) => ({ ...p, [i]: { ...L, fase: "activo" } }));
+    } catch (e) {
+      setLanz((p) => ({ ...p, [i]: { ...L, fase: "confirmar", error: e instanceof Error ? e.message : "Error" } }));
+    }
+  }
+
+  // Cerrar el panel sin activar: el borrador queda en Meta EN PAUSA (no gasta).
+  function cancelarLanzamiento(i: number) {
+    setLanz((p) => { const n = { ...p }; delete n[i]; return n; });
+  }
+
+  // Freno de emergencia: pausa la campaña activa.
+  async function pausar(i: number) {
+    const L = lanz[i];
+    if (!L?.borrador) return;
+    try {
+      const res = await fetch("/api/anuncios/pausar", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ campaignId: L.borrador.campaignId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo pausar");
+      setLanz((p) => { const n = { ...p }; delete n[i]; return n; });
+    } catch (e) {
+      setLanz((p) => ({ ...p, [i]: { ...L, error: e instanceof Error ? e.message : "Error" } }));
+    }
   }
 
   async function copiarCopy(i: number) {
@@ -306,6 +379,80 @@ export default function AnunciosCliente() {
                     {copiado === i ? "¡Copiado!" : "Copiar texto"}
                   </button>
                 </div>
+
+                {esAdmin && (() => {
+                  const L = lanz[i];
+                  return (
+                    <div className="mt-3 pt-3 border-t border-gray-100">
+                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Lanzar automático en Meta</p>
+
+                      {(!L || L.fase === "error") && (
+                        <>
+                          <button
+                            type="button" disabled={v.ocupado} onClick={() => lanzar(i)}
+                            className="w-full text-xs font-bold rounded-xl py-2.5 disabled:opacity-50"
+                            style={{ background: NARANJA, color: "#101010" }}
+                          >
+                            Lanzar en Meta
+                          </button>
+                          {L?.error && <p className="text-xs text-red-600 mt-2">{L.error}</p>}
+                        </>
+                      )}
+
+                      {L?.fase === "creando" && (
+                        <button disabled className="w-full text-xs font-bold rounded-xl py-2.5 bg-gray-200 text-gray-500">
+                          Creando borrador en Meta…
+                        </button>
+                      )}
+
+                      {L?.fase === "confirmar" && L.resumen && L.borrador && (
+                        <div className="rounded-xl p-3" style={{ background: "#fff7e6", border: "1px solid #f3d38a" }}>
+                          <p className="text-xs font-semibold text-gray-800 mb-1">Borrador creado en Meta, en pausa. Aún no gasta nada.</p>
+                          <p className="text-sm text-gray-900 mb-2">
+                            Vas a lanzar con <b>{L.resumen.importeEur} €</b> durante <b>{L.resumen.dias} días</b> (≈ {L.resumen.eurDia} €/día) en la cuenta de Go2. ¿Confirmas?
+                          </p>
+                          <p className="text-[11px] text-gray-500 mb-3">Público: {L.resumen.edad} · {L.resumen.paises.join(", ")}. Meta cobra directamente a la cuenta de Go2.</p>
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => confirmarActivar(i)} className="flex-1 text-xs font-bold rounded-xl py-2" style={{ background: "#101010", color: "#fff" }}>
+                              Confirmar y activar
+                            </button>
+                            <button type="button" onClick={() => cancelarLanzamiento(i)} className="flex-1 text-xs font-bold rounded-xl py-2 border border-gray-300 text-gray-600">
+                              Cancelar
+                            </button>
+                          </div>
+                          <a href={L.borrador.adsManagerUrl} target="_blank" rel="noopener noreferrer" className="block text-center text-[11px] font-semibold underline text-gray-500 mt-2">
+                            Revisar en Meta primero
+                          </a>
+                          {L.error && <p className="text-xs text-red-600 mt-2">{L.error}</p>}
+                        </div>
+                      )}
+
+                      {L?.fase === "activando" && (
+                        <button disabled className="w-full text-xs font-bold rounded-xl py-2.5 bg-gray-200 text-gray-500">
+                          Activando…
+                        </button>
+                      )}
+
+                      {L?.fase === "activo" && (
+                        <div className="rounded-xl p-3" style={{ background: "#eef6dc", border: "1px solid #c6e08a" }}>
+                          <p className="text-sm font-bold" style={{ color: "#3b6d11" }}>✓ Anuncio activo en Meta</p>
+                          <p className="text-[11px] text-gray-600 mt-0.5 mb-2">{L.resumen?.importeEur} € · {L.resumen?.dias} días. Ya puede gastar.</p>
+                          <div className="flex gap-2">
+                            {L.borrador && (
+                              <a href={L.borrador.adsManagerUrl} target="_blank" rel="noopener noreferrer" className="flex-1 text-center text-xs font-bold rounded-xl py-2 border border-gray-300 text-gray-700">
+                                Ver en Meta
+                              </a>
+                            )}
+                            <button type="button" onClick={() => pausar(i)} className="flex-1 text-xs font-bold rounded-xl py-2" style={{ background: "#fde2e1", color: "#9b1c1c" }}>
+                              Pausar
+                            </button>
+                          </div>
+                          {L.error && <p className="text-xs text-red-600 mt-2">{L.error}</p>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}
