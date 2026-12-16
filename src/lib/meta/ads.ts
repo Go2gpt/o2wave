@@ -60,6 +60,11 @@ export interface DatosLanzamiento {
   // Presupuesto de PRUEBA
   presupuestoTotalCents: number; // importe total en céntimos (25 € = 2500)
   dias: number;                  // duración en días
+  // Transparencia DSA (obligatorio para anuncios que se entregan en la UE):
+  // quién se beneficia y quién paga el anuncio. Por defecto, Generación o2.
+  // Para anuncios de clientes (futuro) hay que poner la entidad del cliente.
+  dsaBeneficiary?: string;
+  dsaPayor?: string;
 }
 
 /**
@@ -133,6 +138,9 @@ export async function crearBorradorAnuncio(
     start_time: new Date(inicio * 1000).toISOString(),
     end_time: new Date(fin * 1000).toISOString(),
     targeting: JSON.stringify(targeting),
+    // DSA (UE): beneficiario y pagador del anuncio. Obligatorio para entrega en la UE.
+    dsa_beneficiary: d.dsaBeneficiary || "Generación o2",
+    dsa_payor: d.dsaPayor || "Generación o2",
     access_token: userToken,
   });
 
