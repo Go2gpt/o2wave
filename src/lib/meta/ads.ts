@@ -105,6 +105,9 @@ export async function crearBorradorAnuncio(
     objective: cfg.objective,
     status: "PAUSED",
     special_ad_categories: JSON.stringify([]),
+    // Meta exige declararlo cuando el presupuesto va en el conjunto (no en la
+    // campaña): false = cada conjunto usa su presupuesto, sin compartir el 20 %.
+    is_adset_budget_sharing_enabled: "false",
     access_token: userToken,
   });
 
