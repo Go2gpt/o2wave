@@ -682,4 +682,109 @@ export async function regenerarDia(
   return { ...conTexto, imagen_url: img.url, imagen_limpia_url: img.url_limpia ?? null };
 }
 
+/* ---------------------------------------------------------------------------
+ * GENERADOR DIARIO (hoy + mañana). Fork ligero del pack: arma UNA sola pieza
+ * para una fecha concreta, reutilizando TODO el motor (texto, imagen, banner,
+ * día clave, banco de temas). `rotIdx` da variedad: rota el tipo de contenido
+ * (y por tanto banner/foto) y la red, para que los diseños no se repitan.
+ * No usa PDF ni genera 7 imágenes → ligerísimo frente al pack semanal.
+ * ------------------------------------------------------------------------- */
+type TipoDiario = "dia_mundial" | "conversacion" | "actualidad" | "colaboracion" | "propio";
+
+const mod = (a: number, n: number) => ((a % n) + n) % n;
+
+export async function generarContenidoDia(
+  admin: SupabaseClient, userId: string, fecha: string, rotIdx = 0,
+): Promise<PackDia> {
+  const { data: profile } = await admin.from("profiles").select("*").eq("id", userId).single();
+  if (!profile) throw new Error("perfil no encontrado");
+  const perfil = profile as unknown as PerfilPack;
+
+  const base = new Date(fecha + "T00:00:00");
+  const mes = base.getMonth() + 1, dia = base.getDate(), ano = base.getFullYear();
+  const nombre_dia = base.toLocaleDateString("es-ES", { weekday: "long" });
+
+  // Red del día: rota entre las activas; evita TikTok si hay alternativa visual.
+  const redesActivas: string[] = (profile.redes_activas?.length ? profile.redes_activas : ["instagram"]);
+  const redesVis = redesActivas.filter((r) => r !== "tiktok");
+  const redPool = redesVis.length ? redesVis : redesActivas;
+  const red = redPool[mod(rotIdx, redPool.length)] || "instagram";
+
+  // ¿Día clave / fecha del usuario para esta fecha? → efeméride (prioridad).
+  const { data: fechasRows } = await admin.from("fechas_usuario").select("*").eq("user_id", userId);
+  const fu = (fechasRows || []).find((f) => f.mes === mes && f.dia === dia && (f.recurrente !== false || f.ano_especifico === ano));
+  let dc: { nombre: string } | null = null;
+  if (!fu) {
+    const { data: catRows } = await admin.from("categorias_usuario").select("categoria").eq("user_id", userId);
+    const catList = (catRows || []).map((c) => c.categoria);
+    if (catList.length) {
+      const ambitos = profile.mostrar_dias_espana === false ? ["internacional"] : ["internacional", "espana"];
+      const { data } = await admin.from("dias_clave").select("nombre").eq("mes", mes).eq("dia", dia).in("categoria", catList).in("ambito", ambitos).limit(1);
+      dc = (data && data[0]) || null;
+    }
+  }
+
+  // Plan del día (mismo criterio que el pack, para una sola pieza).
+  const proyectos = Array.isArray(perfil.proyectos_propios) ? perfil.proyectos_propios : [];
+  const colabs = Array.isArray(perfil.colaboraciones) ? perfil.colaboraciones : [];
+  const colabsRec = colabs.filter((c) => c.recurrente);
+  const novedadTxt = (perfil.novedad_semanal_texto || "").trim();
+  const novedadActiva = !!perfil.novedad_semanal_activa && !!novedadTxt && proyectos.length > 0;
+  const temasBase = (perfil.temas_prioritarios && perfil.temas_prioritarios.length) ? perfil.temas_prioritarios : [`la causa de tu ${enteDe(perfil)}`];
+  const fuentes = fuentesPara(perfil, []);
+
+  let tipo_contenido: TipoDiario;
+  let tema: string;
+  let fuente: PackFuente = "ia_sugerencia";
+  let instruccion: string | undefined;
+  let imgPais: string | null = null;
+  let imgBase: string | null = null;
+
+  if (fu || dc) {
+    tipo_contenido = "dia_mundial";
+    tema = (fu?.nombre || dc?.nombre) as string;
+    fuente = fu ? "fecha_usuario" : "dia_clave";
+  } else {
+    // Rotación de tipos disponibles → variedad de diseño (banner/foto alternan).
+    const rot: TipoDiario[] = ["actualidad", "conversacion"];
+    if (colabsRec.length) rot.push("colaboracion");
+    if (novedadActiva) rot.push("propio");
+    tipo_contenido = rot[mod(rotIdx, rot.length)];
+
+    if (tipo_contenido === "colaboracion") {
+      const c = colabsRec[mod(rotIdx, colabsRec.length)];
+      tema = `${c.proyecto} (${c.entidad})`;
+      instruccion = `Este post trata de una COLABORACIÓN con "${c.entidad}". Habla SIEMPRE en tercera persona dando crédito a la entidad original — NUNCA te lo atribuyas. Framing correcto: "${c.framing_correcto}". PROHIBIDO usar: ${c.framing_prohibido}.${c.cifra_clave ? ` Si citas cifras usa EXACTAMENTE: ${c.cifra_clave} (no inventes otras).` : ""}`;
+      imgPais = c.pais || null; imgBase = c.descripcion_imagen_base || null;
+    } else if (tipo_contenido === "propio") {
+      const proy = proyectos.find((x) => novedadTxt.toLowerCase().includes((x.nombre || "").toLowerCase().slice(0, 12))) || proyectos[0];
+      tema = novedadTxt;
+      instruccion = `Este post trata de un PROYECTO PROPIO con una NOVEDAD real: "${novedadTxt}". Framing correcto: "${proy.framing_correcto}". Habla en primera persona (nuestro/a).${proy.matiz ? ` MATIZ IMPORTANTE: ${proy.matiz}` : ""}${proy.cifra_clave ? ` Si citas cifras usa EXACTAMENTE: ${proy.cifra_clave}.` : ""}`;
+      imgBase = proy.resumen_visual || null;
+    } else if (tipo_contenido === "actualidad") {
+      tema = `Actualidad: ${temasBase[mod(rotIdx, temasBase.length)]}`;
+      instruccion = `Este post es de ACTUALIDAD/EDUCATIVO sobre el sector, NO sobre la entidad. Inspírate en los temas típicos de estas fuentes de referencia (NO las cites literalmente, NO inventes cifras exactas; usa rangos genéricos como "según estudios recientes" o "los datos apuntan a que…"): ${fuentes}. Aporta contexto útil y una reflexión; no atribuyas nada a la entidad.`;
+    } else {
+      tema = `Conversación: ${temasBase[mod(rotIdx, temasBase.length)]}`;
+      instruccion = `Este post es de CONVERSACIÓN: plantea una pregunta abierta, encuesta o dilema afín a las causas de la entidad para generar interacción y comentarios ("¿Alguna vez has sentido que…?", "¿Qué haces cuando…?"). NO promociones proyectos concretos. Tono cercano y humano.`;
+    }
+  }
+
+  // Generación: texto/guion + imagen (banner o foto), igual que el pack.
+  const label = `Diaria ${fecha} (${red})`;
+  if (red === "tiktok") {
+    const g = await generarGuionTikTok(perfil, tema, instruccion);
+    return { fecha, nombre_dia, tipo: red, tema, tipo_contenido, imagen_url: null, imagen_limpia_url: null, titular: g.titular, texto: g.texto, hashtags: g.hashtags, guion_tiktok: g.guion, fuente };
+  }
+  const imgCtx = (imgPais || imgBase) ? { pais: imgPais, base: imgBase } : undefined;
+  const r = await generarTextoRed(perfil, tema, RED_LABEL[red] || "Instagram", { instruccion, imgCtx });
+  const pieza: PackDia = { fecha, nombre_dia, tipo: red, tema, tipo_contenido, imagen_url: null, imagen_limpia_url: null, titular: r.titular, texto: r.texto, hashtags: r.hashtags, prompt_imagen: r.prompt_imagen, guion_tiktok: null, fuente };
+
+  const esBanner = (ESTILO_IMAGEN[tipo_contenido] || "foto") === "banner";
+  const img = esBanner
+    ? await generarBanner(admin, userId, pieza, perfil, label)
+    : await generarImagen(admin, userId, r.prompt_imagen, r.titular, RED_LABEL[red] || "Instagram", 110_000, label);
+  return { ...pieza, imagen_url: img.url, imagen_limpia_url: img.url_limpia ?? null };
+}
+
 export { MESES_DIA };

@@ -5,6 +5,10 @@
       "schedule": "0 7 * * 1"
     },
     {
+      "path": "/api/cron/diaria-generar",
+      "schedule": "0 7 * * *"
+    },
+    {
       "path": "/api/cron/autopost-generar",
       "schedule": "0 8 * * 1"
     },
