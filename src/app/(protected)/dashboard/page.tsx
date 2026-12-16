@@ -8,20 +8,8 @@ import { canUseFeature } from "@/lib/plans";
 import { calcularProximos, type DiaClave } from "@/lib/categorias";
 import Logo from "@/components/Logo";
 import Avatar from "@/components/Avatar";
-import GenerarPackButton from "./GenerarPackButton";
 import NovedadesPopup from "@/components/NovedadesPopup";
 
-
-// El pack se envía LUNES 09:00 (Europa/Madrid). Devuelve el próximo lunes desde
-// `desde`; si hoy es lunes, devuelve el de la semana siguiente.
-function proximoLunes(desde: Date = new Date()): Date {
-  const dia = desde.getDay(); // 0=domingo, 1=lunes, ..., 6=sábado
-  const diasHastaLunes = dia === 1 ? 7 : (8 - dia) % 7;
-  const next = new Date(desde);
-  next.setDate(desde.getDate() + diasHastaLunes);
-  next.setHours(9, 0, 0, 0);
-  return next;
-}
 
 async function deletePost(formData: FormData) {
   "use server";
@@ -100,22 +88,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
     ? Math.ceil((new Date(nextDate.fecha).getTime() - Date.now()) / 86400000)
     : null;
 
-  // Panel del pack semanal automático (estado + accesos rápidos).
-  const packActivo = !!profile?.pack_semanal_activo;
-  const packDias = profile?.pack_dias_semana ?? 5;
-  const REDES_PACK_LABEL: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok" };
-  const redesActivas = (profile?.redes_activas?.length ? profile.redes_activas : ["instagram"])
-    .map((r: string) => REDES_PACK_LABEL[r] || r).join(", ");
-  const proximoLunesStr = proximoLunes().toLocaleDateString("es-ES", { day: "numeric", month: "long" });
-  let ultimoPackFecha: string | null = null;
-  if (packActivo) {
-    const { data: ultimoPack } = await supabase
-      .from("packs_semanales").select("created_at").eq("user_id", session.user.id)
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (ultimoPack?.created_at) {
-      ultimoPackFecha = new Date(ultimoPack.created_at).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
-    }
-  }
+  // Generador diario (sustituye al pack semanal). Se activa en el mismo sitio
+  // (perfil#pack-semanal) y usa la misma bandera pack_semanal_activo.
+  const generadorActivo = !!profile?.pack_semanal_activo;
 
   const QUICK_ACTIONS = [
     { href: "/create",   icon: "✨", title: "Crear contenido",          subtitle: "Para todas tus redes sociales.", color: "#f9b23b", bg: "#fff8ef", locked: false },
@@ -190,41 +165,31 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
         </div>
       )}
 
-      {/* Panel del pack semanal automático — solo si el plan incluye la feature */}
+      {/* Generador diario (hoy + mañana) — solo si el plan incluye la feature */}
       {canUseFeature(profile, "pack_semanal") && (
       <div className="px-5 mb-5">
-        {packActivo ? (
-          <div className="bg-white rounded-2xl p-4 shadow-sm">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-11 h-11 rounded-xl flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: "#e0f2fe" }}>✉️</div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-gray-800">Pack semanal automático</p>
-                <p className="text-xs font-semibold" style={{ color: "#0ea5e9" }}>Activo</p>
+        {generadorActivo ? (
+          <Link href="/diaria" className="block bg-white rounded-2xl p-4 shadow-sm transition-all active:scale-[0.98]">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: "#fff3e0" }}>🗓️</div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-gray-800">Hoy y mañana</p>
+                <p className="text-xs font-semibold" style={{ color: "#f0a020" }}>Tu contenido del día, listo</p>
               </div>
+              <span className="text-lg font-bold flex-shrink-0" style={{ color: "#f9b23b" }}>→</span>
             </div>
-            <div className="space-y-1.5 text-sm text-gray-600 mb-4">
-              <p>📅 Próximo envío: lunes {proximoLunesStr}</p>
-              <p>🗂️ {packDias} días · {redesActivas}</p>
-              {ultimoPackFecha && <p>📦 Último pack: {ultimoPackFecha}</p>}
-            </div>
-            <div className="space-y-2">
-              <GenerarPackButton />
-              <div className="flex gap-2">
-                <Link href="/pack" className="flex-1 py-2.5 rounded-xl border-2 text-xs font-bold text-center transition-all active:scale-95"
-                  style={{ borderColor: "#e5e7eb", color: "#374151" }}>📚 Ver todos los packs</Link>
-                <Link href="/perfil#pack-semanal" className="flex-1 py-2.5 rounded-xl border-2 text-xs font-bold text-center transition-all active:scale-95"
-                  style={{ borderColor: "#e5e7eb", color: "#374151" }}>⚙️ Editar configuración</Link>
-              </div>
-            </div>
-          </div>
+            <p className="text-xs text-gray-500 leading-relaxed">
+              Dos piezas cada día: la de hoy y la de mañana. Publícalas, prográmalas o déjalas pasar — lo que no uses se renueva solo.
+            </p>
+          </Link>
         ) : (
           <div className="bg-white rounded-2xl p-4 shadow-sm">
             <div className="flex items-center gap-3 mb-2">
-              <div className="w-11 h-11 rounded-xl flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: "#eef2ff" }}>✉️</div>
-              <p className="text-sm font-bold text-gray-800">Pack semanal automático</p>
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: "#fff3e0" }}>🗓️</div>
+              <p className="text-sm font-bold text-gray-800">Generador diario</p>
             </div>
             <p className="text-xs text-gray-500 leading-relaxed mb-4">
-              Recibe tu plan de contenido completo cada lunes. 5-7 publicaciones automáticas con imagen, texto y hashtags listos para tu semana.
+              Cada día, dos piezas listas (hoy y mañana) con imagen, texto y hashtags. Publícalas o prográmalas; lo que no uses se renueva solo.
             </p>
             <Link href="/perfil#pack-semanal" className="block w-full py-3 rounded-xl font-bold text-white text-sm text-center transition-all active:scale-[0.98]"
               style={{ backgroundColor: "#f9b23b" }}>✨ Activar</Link>

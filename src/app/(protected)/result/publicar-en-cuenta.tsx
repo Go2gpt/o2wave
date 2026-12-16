@@ -20,8 +20,11 @@ function ymd(d: Date): string {
 // Una sola selección de cuenta para ambas acciones. "Programar" solo aparece si la
 // cuenta seleccionada tiene auto-publicación configurada (cuenta de autopost).
 // Solo Instagram/Facebook (el resto va por Compartir nativo).
-export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato }: {
+export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato, onPublicado, onProgramado, redirigir = true }: {
   redSocial: string; texto: string; imagenUrl: string | null; formato?: string | null;
+  // Opcionales (para reutilizar en el generador diario): callbacks tras éxito y
+  // posibilidad de NO redirigir (quedarse en la página y refrescar).
+  onPublicado?: () => void; onProgramado?: () => void; redirigir?: boolean;
 }) {
   const router = useRouter();
   const soportado = redSocial === "Instagram" || redSocial === "Facebook";
@@ -93,7 +96,8 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
       if (ok.length && !fallos.length) {
         setRes({ tipo: "ok", msg: esStory ? "¡Story publicada!" : `¡Publicado en ${ok.join(", ")}!`, url: objetivos.length === 1 ? ultimaUrl : undefined });
         sonarPublicado();
-        setTimeout(() => router.push("/dashboard"), 1200);
+        onPublicado?.();
+        if (redirigir) setTimeout(() => router.push("/dashboard"), 1200);
       } else if (ok.length) {
         setRes({ tipo: "error", msg: `Publicado en ${ok.join(", ")}. Falló: ${fallos.join(" · ")}` });
       } else {
@@ -121,7 +125,8 @@ export default function PublicarEnCuenta({ redSocial, texto, imagenUrl, formato 
       if (!r.ok) throw new Error(d.error || "Error");
       const f = new Date(`${fecha}T08:00:00`);
       setProgRes({ tipo: "ok", msg: `Programado para el ${f.toLocaleDateString("es-ES", { day: "numeric", month: "long" })} a las 08:00 en ${d.cuenta}` });
-      setTimeout(() => router.push("/programados"), 1200);
+      onProgramado?.();
+      if (redirigir) setTimeout(() => router.push("/programados"), 1200);
     } catch (e) {
       setProgRes({ tipo: "error", msg: e instanceof Error ? e.message : "Error al programar" });
     } finally {

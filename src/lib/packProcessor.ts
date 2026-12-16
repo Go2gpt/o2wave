@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { composeImage, bannerMarca } from "@/lib/composeImage";
+import { composeImage, bannerMarca, type BannerVariante } from "@/lib/composeImage";
 import { generarImagenIA } from "@/lib/imageGen";
 import { quitarHashtags } from "@/lib/formatText";
 import { grupoCuenta } from "@/lib/copys-por-tipo";
@@ -232,6 +232,7 @@ Responde SOLO con JSON válido:
   "hashtags": ["#hashtag1", "#hashtag2"]
 }
 - IMPORTANTE: el campo "texto" NO debe contener hashtags ni el símbolo #. Los hashtags van EXCLUSIVAMENTE en el array "hashtags" (se muestran aparte en la app).
+- NO INVENTES DATOS: está PROHIBIDO escribir cifras, porcentajes, euros, fechas, número de personas/beneficiarios/plazas, nombres propios o estadísticas que NO estén en la instrucción de este post. Si no tienes el dato exacto, NO lo des: habla en cualitativo ("muchas familias", "cada aportación cuenta") sin números concretos. Un dato inventado es un error grave.
 - Incluye 8-12 hashtags relevantes al tema y al sector.
 ${INSTRUCCION_TILDES}
 ${instruccionIdioma(p.idioma_principal)}
@@ -374,12 +375,14 @@ function varianteBanner(fecha: string): "dark" | "light" {
   const d = parseInt((fecha || "").slice(8, 10), 10);
   return Number.isFinite(d) && d % 2 === 0 ? "dark" : "light";
 }
-/** Genera el banner de marca de un día y lo sube. Rápido (sin IA de imagen). */
-async function generarBanner(admin: SupabaseClient, userId: string, d: PackDia, perfil: PerfilPack, label: string): Promise<ImagenResultado> {
+/** Genera el banner de marca de un día y lo sube. Rápido (sin IA de imagen).
+ *  `variante` fuerza el color (paleta de marca); si no se pasa, alterna claro/oscuro
+ *  (comportamiento del pack semanal). El generador diario SIEMPRE pasa un color. */
+async function generarBanner(admin: SupabaseClient, userId: string, d: PackDia, perfil: PerfilPack, label: string, variante?: BannerVariante): Promise<ImagenResultado> {
   try {
     const png = await bannerMarca({
       aspectRatio: aspectDeTipo(d.tipo),
-      variante: varianteBanner(d.fecha),
+      variante: variante ?? varianteBanner(d.fecha),
       pill: PILL_CONTENIDO[d.tipo_contenido || ""] || "o2Wave",
       titulo: d.titular || d.tema,
       subtitulo: subtituloBanner(d.texto || ""),
@@ -680,6 +683,157 @@ export async function regenerarDia(
     ? await generarBanner(admin, userId, conTexto, perfil, `Regenerar completo banner (${red})`)
     : await generarImagen(admin, userId, r.prompt_imagen, r.titular, label, 110_000, `Regenerar completo (${red})`);
   return { ...conTexto, imagen_url: img.url, imagen_limpia_url: img.url_limpia ?? null };
+}
+
+/* ---------------------------------------------------------------------------
+ * GENERADOR DIARIO (hoy + mañana). Fork ligero del pack: arma UNA sola pieza
+ * para una fecha concreta, reutilizando TODO el motor (texto, imagen, banner,
+ * día clave, banco de temas). `rotIdx` da variedad: rota el tipo de contenido
+ * (y por tanto banner/foto) y la red, para que los diseños no se repitan.
+ * No usa PDF ni genera 7 imágenes → ligerísimo frente al pack semanal.
+ * ------------------------------------------------------------------------- */
+type TipoDiario = "dia_mundial" | "conversacion" | "actualidad" | "colaboracion" | "propio";
+
+const mod = (a: number, n: number) => ((a % n) + n) % n;
+
+export async function generarContenidoDia(
+  admin: SupabaseClient, userId: string, fecha: string, rotIdx = 0,
+  opts: { color?: BannerVariante; evitarTipo?: string } = {},
+): Promise<PackDia> {
+  const { data: profile } = await admin.from("profiles").select("*").eq("id", userId).single();
+  if (!profile) throw new Error("perfil no encontrado");
+  const perfil = profile as unknown as PerfilPack;
+
+  const base = new Date(fecha + "T00:00:00");
+  const mes = base.getMonth() + 1, dia = base.getDate(), ano = base.getFullYear();
+  const nombre_dia = base.toLocaleDateString("es-ES", { weekday: "long" });
+
+  // Red del día: rota entre las activas; evita TikTok si hay alternativa visual.
+  const redesActivas: string[] = (profile.redes_activas?.length ? profile.redes_activas : ["instagram"]);
+  const redesVis = redesActivas.filter((r) => r !== "tiktok");
+  const redPool = redesVis.length ? redesVis : redesActivas;
+  const red = redPool[mod(rotIdx, redPool.length)] || "instagram";
+
+  // ¿Día clave / fecha del usuario para esta fecha? → efeméride (prioridad).
+  const { data: fechasRows } = await admin.from("fechas_usuario").select("*").eq("user_id", userId);
+  const fu = (fechasRows || []).find((f) => f.mes === mes && f.dia === dia && (f.recurrente !== false || f.ano_especifico === ano));
+  let dc: { nombre: string } | null = null;
+  if (!fu) {
+    const { data: catRows } = await admin.from("categorias_usuario").select("categoria").eq("user_id", userId);
+    const catList = (catRows || []).map((c) => c.categoria);
+    if (catList.length) {
+      const ambitos = profile.mostrar_dias_espana === false ? ["internacional"] : ["internacional", "espana"];
+      const { data } = await admin.from("dias_clave").select("nombre").eq("mes", mes).eq("dia", dia).in("categoria", catList).in("ambito", ambitos).limit(1);
+      dc = (data && data[0]) || null;
+    }
+  }
+
+  // Plan del día (mismo criterio que el pack, para una sola pieza).
+  const proyectos = Array.isArray(perfil.proyectos_propios) ? perfil.proyectos_propios : [];
+  const colabs = Array.isArray(perfil.colaboraciones) ? perfil.colaboraciones : [];
+  const colabsRec = colabs.filter((c) => c.recurrente);
+  const novedadTxt = (perfil.novedad_semanal_texto || "").trim();
+  const novedadActiva = !!perfil.novedad_semanal_activa && !!novedadTxt && proyectos.length > 0;
+  const temasBase = (perfil.temas_prioritarios && perfil.temas_prioritarios.length) ? perfil.temas_prioritarios : [`la causa de tu ${enteDe(perfil)}`];
+  const fuentes = fuentesPara(perfil, []);
+
+  let tipo_contenido: TipoDiario;
+  let tema: string;
+  let fuente: PackFuente = "ia_sugerencia";
+  let instruccion: string | undefined;
+  let imgPais: string | null = null;
+  let imgBase: string | null = null;
+
+  if (fu || dc) {
+    tipo_contenido = "dia_mundial";
+    tema = (fu?.nombre || dc?.nombre) as string;
+    fuente = fu ? "fecha_usuario" : "dia_clave";
+  } else {
+    // Rotación de tipos disponibles → variedad de diseño (banner/foto alternan).
+    const rot: TipoDiario[] = ["actualidad", "conversacion"];
+    if (colabsRec.length) rot.push("colaboracion");
+    if (novedadActiva) rot.push("propio");
+    let idx = mod(rotIdx, rot.length);
+    // Variedad hoy≠mañana: si la otra pieza ya es de este tipo, pasa al siguiente.
+    if (opts.evitarTipo && rot.length > 1 && rot[idx] === opts.evitarTipo) idx = mod(idx + 1, rot.length);
+    tipo_contenido = rot[idx];
+
+    if (tipo_contenido === "colaboracion") {
+      const c = colabsRec[mod(rotIdx, colabsRec.length)];
+      tema = `${c.proyecto} (${c.entidad})`;
+      instruccion = `Este post trata de una COLABORACIÓN con "${c.entidad}". Habla SIEMPRE en tercera persona dando crédito a la entidad original — NUNCA te lo atribuyas. Framing correcto: "${c.framing_correcto}". PROHIBIDO usar: ${c.framing_prohibido}.${c.cifra_clave ? ` Si citas cifras usa EXACTAMENTE: ${c.cifra_clave} (no inventes otras).` : ""}`;
+      imgPais = c.pais || null; imgBase = c.descripcion_imagen_base || null;
+    } else if (tipo_contenido === "propio") {
+      const proy = proyectos.find((x) => novedadTxt.toLowerCase().includes((x.nombre || "").toLowerCase().slice(0, 12))) || proyectos[0];
+      tema = novedadTxt;
+      instruccion = `Este post trata de un PROYECTO PROPIO con una NOVEDAD real: "${novedadTxt}". Framing correcto: "${proy.framing_correcto}". Habla en primera persona (nuestro/a).${proy.matiz ? ` MATIZ IMPORTANTE: ${proy.matiz}` : ""}${proy.cifra_clave ? ` Si citas cifras usa EXACTAMENTE: ${proy.cifra_clave}.` : ""}`;
+      imgBase = proy.resumen_visual || null;
+    } else if (tipo_contenido === "actualidad") {
+      tema = `Actualidad: ${temasBase[mod(rotIdx, temasBase.length)]}`;
+      instruccion = `Este post es de ACTUALIDAD/EDUCATIVO sobre el sector, NO sobre la entidad. Inspírate en los temas típicos de estas fuentes de referencia (NO las cites literalmente, NO inventes cifras exactas; usa rangos genéricos como "según estudios recientes" o "los datos apuntan a que…"): ${fuentes}. Aporta contexto útil y una reflexión; no atribuyas nada a la entidad.`;
+    } else {
+      tema = `Conversación: ${temasBase[mod(rotIdx, temasBase.length)]}`;
+      instruccion = `Este post es de CONVERSACIÓN: plantea una pregunta abierta, encuesta o dilema afín a las causas de la entidad para generar interacción y comentarios ("¿Alguna vez has sentido que…?", "¿Qué haces cuando…?"). NO promociones proyectos concretos. Tono cercano y humano.`;
+    }
+  }
+
+  // Generación: texto/guion + imagen (banner o foto), igual que el pack.
+  const label = `Diaria ${fecha} (${red})`;
+  if (red === "tiktok") {
+    const g = await generarGuionTikTok(perfil, tema, instruccion);
+    return { fecha, nombre_dia, tipo: red, tema, tipo_contenido, imagen_url: null, imagen_limpia_url: null, titular: g.titular, texto: g.texto, hashtags: g.hashtags, guion_tiktok: g.guion, fuente };
+  }
+  const imgCtx = (imgPais || imgBase) ? { pais: imgPais, base: imgBase } : undefined;
+  const r = await generarTextoRed(perfil, tema, RED_LABEL[red] || "Instagram", { instruccion, imgCtx });
+  const pieza: PackDia = { fecha, nombre_dia, tipo: red, tema, tipo_contenido, imagen_url: null, imagen_limpia_url: null, titular: r.titular, texto: r.texto, hashtags: r.hashtags, prompt_imagen: r.prompt_imagen, guion_tiktok: null, fuente };
+
+  // Diario: SIEMPRE banner (económico, sin coste de IA de imagen). La foto es
+  // opcional y se pide a demanda por pieza (cámara / archivos propios / crear IA).
+  const img = await generarBanner(admin, userId, pieza, perfil, label, opts.color ?? "naranja");
+  return { ...pieza, imagen_url: img.url, imagen_limpia_url: img.url_limpia ?? null };
+}
+
+/* ---------------------------------------------------------------------------
+ * Operaciones a demanda sobre una pieza del generador DIARIO. El diario nace
+ * como banner (barato); el usuario puede recolorearlo, generar una foto IA, o
+ * poner una foto propia (cámara/archivos). Reutilizan el pipeline del pack.
+ * ------------------------------------------------------------------------- */
+
+/** Re-renderiza el banner de una pieza con otro color de marca. */
+export async function recolorBannerDia(
+  admin: SupabaseClient, userId: string, dia: PackDia, color: BannerVariante,
+): Promise<PackDia> {
+  const { data: profile } = await admin.from("profiles").select("nombre_entidad").eq("id", userId).single();
+  const perfil = { nombre_entidad: profile?.nombre_entidad || "" } as PerfilPack;
+  const img = await generarBanner(admin, userId, dia, perfil, `Recolor ${dia.fecha} (${color})`, color);
+  if (!img.url) throw new Error(img.error || "No se pudo recolorear el banner");
+  return { ...dia, imagen_url: img.url, imagen_limpia_url: null };
+}
+
+/** Genera una FOTO con IA para una pieza (opción "Crear IA"). */
+export async function fotoIADia(admin: SupabaseClient, userId: string, dia: PackDia): Promise<PackDia> {
+  const prompt = dia.prompt_imagen || promptImagenFallback(dia.tema || "");
+  const img = await generarImagen(admin, userId, prompt, dia.titular || dia.tema || "", dia.tipo || "instagram", 110_000, `Foto IA ${dia.fecha}`);
+  if (!img.url) throw new Error(img.error || "No se pudo generar la imagen");
+  return { ...dia, imagen_url: img.url, imagen_limpia_url: img.url_limpia ?? null };
+}
+
+/** Compone el titular sobre una foto subida por el usuario (cámara/archivos) y la
+ *  sube a Storage. Guarda también la original limpia. */
+export async function componerFotoSubida(
+  admin: SupabaseClient, userId: string, foto: Buffer, dia: PackDia,
+): Promise<PackDia> {
+  const aspect = aspectPara(dia.tipo || "instagram");
+  const limpia = await subirImagenLimpia(admin, userId, foto, "image/jpeg");
+  let composed: Buffer;
+  try {
+    composed = await composeImage({ imageBuffer: foto, headline: dia.titular || "", positionX: 50, positionY: 85, fontSize: 52, aspectRatio: aspect });
+  } catch (e) {
+    throw new Error(`No se pudo procesar la foto: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const url = await subirImagenLimpia(admin, userId, composed, "image/png");
+  if (!url) throw new Error("No se pudo guardar la foto");
+  return { ...dia, imagen_url: url, imagen_limpia_url: limpia };
 }
 
 export { MESES_DIA };
