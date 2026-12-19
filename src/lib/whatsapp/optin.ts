@@ -25,6 +25,12 @@ export function esBaja(texto: unknown): boolean {
   return texto.replace(/\s+/g, "").toUpperCase() === "BAJA";
 }
 
+/** ¿El texto entrante es una petición de alta/reactivación? ("ALTA", " alta "…) */
+export function esAlta(texto: unknown): boolean {
+  if (typeof texto !== "string") return false;
+  return texto.replace(/\s+/g, "").toUpperCase() === "ALTA";
+}
+
 /** Enmascara un teléfono para logs (no volcar números completos). */
 export function telefonoOculto(tel: string): string {
   return tel.length > 4 ? `${"*".repeat(tel.length - 4)}${tel.slice(-4)}` : "****";

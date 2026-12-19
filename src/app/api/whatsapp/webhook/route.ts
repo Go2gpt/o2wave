@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase-admin";
-import { esBaja, telefonoOculto } from "@/lib/whatsapp/optin";
+import { esBaja, esAlta, telefonoOculto } from "@/lib/whatsapp/optin";
+import { enviarTexto } from "@/lib/whatsapp/send";
+import { wabaEnabled } from "@/lib/whatsapp/config";
+
+/** Textos de la respuesta automática (dentro de la ventana de 24h). */
+const RESP_BAJA = "Hecho ✅ No recibirás más avisos de Go2. Escribe ALTA si quieres volver a recibirlos.";
+const RESP_ALTA = "Listo ✅ Te hemos reactivado: volverás a recibir los avisos de Generación o2. Escribe BAJA para salir cuando quieras.";
+const RESP_OTRO = "Hola 👋 Soy o2wave, por aquí Generación o2 (Go2) envía sus avisos. Escribe BAJA para dejar de recibirlos o ALTA para activarlos.";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,9 +26,10 @@ export const runtime = "nodejs";
  *                        POST; si no está, se acepta sin firmar (solo hace bajas).
  *
  * GET  → verificación de Meta (hub.mode=subscribe + hub.verify_token).
- * POST → mensajes entrantes. Si el texto es "BAJA" (sin distinguir mayúsculas
- *        ni espacios) marca opt_out=true para ese teléfono. NO responde con
- *        mensajes salientes (por ahora).
+ * POST → mensajes entrantes. "BAJA" marca opt_out=true; "ALTA" reactiva
+ *        (opt_out=false, consentimiento=true); cualquier otro texto no toca el
+ *        opt-in. En los tres casos responde con un texto automático (texto libre,
+ *        válido en la ventana de 24h) si WABA_ENABLED está encendido.
  */
 
 export async function GET(request: NextRequest) {
@@ -74,36 +82,55 @@ export async function POST(request: NextRequest) {
   }
   if (payload.object !== "whatsapp_business_account") return NextResponse.json({ ok: true });
 
-  // Teléfonos (E.164 sin "+", tal cual llegan en `from`) que piden la baja.
-  const bajas = new Set<string>();
+  // Clasifica cada mensaje entrante por teléfono (E.164 sin "+", tal cual llega en
+  // `from`). Si llegan varios del mismo número, la última intención gana.
+  type Intencion = "baja" | "alta" | "otro";
+  const intenciones = new Map<string, Intencion>();
   for (const entry of payload.entry || []) {
     for (const change of entry.changes || []) {
       if (change.field !== "messages") continue;
+      // Los eventos de estado (sent/delivered/read) llegan en value.statuses, no en
+      // value.messages, así que aquí no entran: no hay bucle con nuestras respuestas.
       for (const m of change.value?.messages || []) {
+        if (!m.from || !/^\d{6,15}$/.test(m.from)) continue;
         const texto = m.type === "button" ? m.button?.text : m.text?.body;
-        if (m.from && /^\d{6,15}$/.test(m.from) && esBaja(texto)) bajas.add(m.from);
+        intenciones.set(m.from, esBaja(texto) ? "baja" : esAlta(texto) ? "alta" : "otro");
       }
     }
   }
 
-  if (bajas.size) {
-    try {
-      const admin = createAdminClient();
-      for (const telefono of Array.from(bajas)) {
-        // upsert: si escribe BAJA alguien sin fila, queda registrado como baja
-        // (consentimiento=false) para no escribirle nunca.
-        const { data: fila } = await admin
-          .from("whatsapp_optin").select("id").eq("telefono", telefono).maybeSingle();
-        const { error } = fila
-          ? await admin.from("whatsapp_optin").update({ opt_out: true }).eq("telefono", telefono)
-          : await admin.from("whatsapp_optin").insert({
-              telefono, consentimiento: false, opt_out: true, origen: "webhook-baja",
-            });
-        if (error) console.error(`whatsapp baja [${telefonoOculto(telefono)}]:`, error.message);
-        else console.log(`whatsapp baja registrada [${telefonoOculto(telefono)}]`);
+  if (intenciones.size) {
+    const admin = createAdminClient();
+    for (const [telefono, intencion] of Array.from(intenciones.entries())) {
+      // 1) Registro en BD (solo BAJA/ALTA cambian el opt-in; "otro" no toca nada).
+      try {
+        if (intencion === "baja" || intencion === "alta") {
+          const optOut = intencion === "baja";
+          const origen = optOut ? "webhook-baja" : "webhook-alta";
+          const { data: fila } = await admin
+            .from("whatsapp_optin").select("id").eq("telefono", telefono).maybeSingle();
+          const { error } = fila
+            ? await admin.from("whatsapp_optin")
+                .update({ opt_out: optOut, consentimiento: !optOut }).eq("telefono", telefono)
+            : await admin.from("whatsapp_optin").insert({
+                telefono, consentimiento: !optOut, opt_out: optOut, origen,
+              });
+          if (error) console.error(`whatsapp ${intencion} [${telefonoOculto(telefono)}]:`, error.message);
+          else console.log(`whatsapp ${intencion} registrada [${telefonoOculto(telefono)}]`);
+        } else {
+          console.log(`whatsapp mensaje [${telefonoOculto(telefono)}]`);
+        }
+      } catch (e) {
+        console.error("whatsapp webhook (bd):", e instanceof Error ? e.message : e);
       }
-    } catch (e) {
-      console.error("whatsapp webhook:", e instanceof Error ? e.message : e);
+
+      // 2) Respuesta automática: texto libre, válido dentro de la ventana de 24h que
+      //    abre el propio mensaje del usuario. Solo si el envío WABA está encendido.
+      if (wabaEnabled()) {
+        const texto = intencion === "baja" ? RESP_BAJA : intencion === "alta" ? RESP_ALTA : RESP_OTRO;
+        const r = await enviarTexto(telefono, texto);
+        if (!r.ok) console.error(`whatsapp respuesta [${telefonoOculto(telefono)}]:`, r.error);
+      }
     }
   }
 
