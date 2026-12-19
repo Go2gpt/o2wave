@@ -7,8 +7,10 @@ import { wabaEnabled } from "@/lib/whatsapp/config";
 
 /** Textos de la respuesta automática (dentro de la ventana de 24h). */
 const RESP_BAJA = "Hecho ✅ No recibirás más avisos de Go2. Escribe ALTA si quieres volver a recibirlos.";
-const RESP_ALTA = "Listo ✅ Te hemos reactivado: volverás a recibir los avisos de Generación o2. Escribe BAJA para salir cuando quieras.";
-const RESP_OTRO = "Hola 👋 Soy o2wave, por aquí Generación o2 (Go2) envía sus avisos. Escribe BAJA para dejar de recibirlos o ALTA para activarlos.";
+const RESP_ALTA = "Listo ✅ Te hemos reactivado: volverás a recibir los avisos de Generación o2. Escribe BAJA (en mayúsculas) para darte de baja cuando quieras.";
+const RESP_OTRO = "Hola 👋 Soy o2wave, por aquí Generación o2 (Go2) envía sus avisos. Escribe BAJA (en mayúsculas) para dejar de recibirlos.";
+/** Si quien escribe YA está de baja (opt_out), primero debe reactivarse con ALTA. */
+const RESP_REACTIVAR = "Estás dado de baja de los mensajes de Go2 por WhatsApp. Para volver a recibirlos y poder hablar por aquí, escribe ALTA (en mayúsculas).";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -102,6 +104,9 @@ export async function POST(request: NextRequest) {
   if (intenciones.size) {
     const admin = createAdminClient();
     for (const [telefono, intencion] of Array.from(intenciones.entries())) {
+      // ¿El número ya está de baja? (relevante para "otro": si está de baja y
+      // escribe algo que no es ALTA, primero hay que decirle que reactive con ALTA).
+      let estaDeBaja = false;
       // 1) Registro en BD (solo BAJA/ALTA cambian el opt-in; "otro" no toca nada).
       try {
         if (intencion === "baja" || intencion === "alta") {
@@ -118,7 +123,10 @@ export async function POST(request: NextRequest) {
           if (error) console.error(`whatsapp ${intencion} [${telefonoOculto(telefono)}]:`, error.message);
           else console.log(`whatsapp ${intencion} registrada [${telefonoOculto(telefono)}]`);
         } else {
-          console.log(`whatsapp mensaje [${telefonoOculto(telefono)}]`);
+          const { data: fila } = await admin
+            .from("whatsapp_optin").select("opt_out").eq("telefono", telefono).maybeSingle();
+          estaDeBaja = !!fila?.opt_out;
+          console.log(`whatsapp mensaje [${telefonoOculto(telefono)}]${estaDeBaja ? " (de baja)" : ""}`);
         }
       } catch (e) {
         console.error("whatsapp webhook (bd):", e instanceof Error ? e.message : e);
@@ -126,8 +134,12 @@ export async function POST(request: NextRequest) {
 
       // 2) Respuesta automática: texto libre, válido dentro de la ventana de 24h que
       //    abre el propio mensaje del usuario. Solo si el envío WABA está encendido.
+      //    Si el número está de baja y no ha escrito ALTA, se le pide reactivar.
       if (wabaEnabled()) {
-        const texto = intencion === "baja" ? RESP_BAJA : intencion === "alta" ? RESP_ALTA : RESP_OTRO;
+        const texto =
+          intencion === "baja" ? RESP_BAJA :
+          intencion === "alta" ? RESP_ALTA :
+          estaDeBaja ? RESP_REACTIVAR : RESP_OTRO;
         const r = await enviarTexto(telefono, texto);
         if (!r.ok) console.error(`whatsapp respuesta [${telefonoOculto(telefono)}]:`, r.error);
       }
