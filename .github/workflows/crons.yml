@@ -1,0 +1,67 @@
+name: Crons (Render)
+
+# Dispara los crons de o2Wave contra el servicio de Render.
+# Sustituye a los Vercel Cron (que se quitaron de vercel.json en el mismo cambio).
+# Autenticación: cabecera "Authorization: Bearer $CRON_SECRET".
+#   -> CRON_SECRET se guarda como "Repository secret" en GitHub
+#      (Settings > Secrets and variables > Actions), con el MISMO valor que en Render.
+# URL base: el dominio estable de Render (no depende del DNS de o2wave.app).
+
+on:
+  schedule:
+    - cron: "0 * * * *"   # cada hora: autopost-publicar + social-publicar
+    - cron: "0 7 * * *"   # diario 07:00 UTC: diaria-generar
+    - cron: "0 6 * * *"   # diario 06:00 UTC: autopost-tokens
+    - cron: "0 8 * * 1"   # lunes 08:00 UTC: autopost-generar
+    - cron: "0 7 * * 1"   # lunes 07:00 UTC: pack-semanal
+    - cron: "0 8 * * 4"   # jueves 08:00 UTC: reel-recordatorio
+  workflow_dispatch:
+    inputs:
+      endpoint:
+        description: "Endpoint de /api/cron a disparar a mano (p. ej. autopost-tokens)"
+        required: true
+        default: autopost-tokens
+
+concurrency:
+  group: crons-${{ github.event.schedule || github.event.inputs.endpoint }}
+  cancel-in-progress: false
+
+jobs:
+  fire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar cron(s) contra Render
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BASE_URL: https://o2wave.onrender.com
+        run: |
+          set -u
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "Falta el secreto CRON_SECRET en el repositorio de GitHub." >&2
+            exit 1
+          fi
+          case "${{ github.event.schedule }}" in
+            "0 * * * *") paths="autopost-publicar social-publicar" ;;
+            "0 7 * * *") paths="diaria-generar" ;;
+            "0 6 * * *") paths="autopost-tokens" ;;
+            "0 8 * * 1") paths="autopost-generar" ;;
+            "0 7 * * 1") paths="pack-semanal" ;;
+            "0 8 * * 4") paths="reel-recordatorio" ;;
+            *) paths="${{ github.event.inputs.endpoint }}" ;;
+          esac
+          echo "Disparando: $paths"
+          rc=0
+          for p in $paths; do
+            url="$BASE_URL/api/cron/$p"
+            # --max-time 600 cubre los crons largos (maxDuration 300). Next sigue
+            # ejecutando la ruta aunque el cliente se desconecte por timeout.
+            code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 600 \
+              -H "Authorization: Bearer $CRON_SECRET" "$url" || echo "000")
+            echo "[$code] $url"
+            # Un 401/403 significa secreto mal puesto -> fallar para que avise.
+            if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+              echo "::error::Autenticación rechazada en $url (revisa CRON_SECRET)"
+              rc=1
+            fi
+          done
+          exit $rc
