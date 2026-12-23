@@ -130,7 +130,7 @@ export async function POST(request: NextRequest) {
 
     const { data: profile } = await supabase
       .from("profiles")
-      .select("id, plan_actual, plan_estado, es_admin, posts_gratis_usados, sector, mision_valores, publico_objetivo, idioma_principal, acepta_mencion_go2")
+      .select("id, plan_actual, plan_estado, es_admin, posts_gratis_usados, tipo_entidad, sector, mision_valores, publico_objetivo, idioma_principal, acepta_mencion_go2")
       .eq("id", user.id)
       .single();
 
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
     // Reset del contador si toca (día 1 de mes) y relectura del valor fresco.
     await supabase.rpc("reset_posts_gratis_if_due", { p_user_id: user.id });
     const { data: pFresh } = await supabase
-      .from("profiles").select("plan_actual, es_admin, posts_gratis_usados").eq("id", user.id).single();
+      .from("profiles").select("plan_actual, es_admin, posts_gratis_usados, tipo_entidad").eq("id", user.id).single();
     const pUso = pFresh ?? profile; // respaldo si la relectura falla
     if (!puedeGenerarPostGratis(pUso)) {
       const limite = limitePostsMes(pUso);

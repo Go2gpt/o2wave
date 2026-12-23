@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   // diario sustituye al pack semanal.
   const { data: usuarios, error } = await admin
     .from("profiles")
-    .select("id, plan_actual, plan_estado, es_admin, pack_semanal_activo")
+    .select("id, plan_actual, plan_estado, es_admin, pack_semanal_activo, tipo_entidad")
     .eq("pack_semanal_activo", true);
   if (error) {
     console.error("cron diaria-generar: error listando usuarios", error);

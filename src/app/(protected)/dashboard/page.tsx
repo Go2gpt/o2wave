@@ -9,6 +9,7 @@ import { calcularProximos, type DiaClave } from "@/lib/categorias";
 import Logo from "@/components/Logo";
 import Avatar from "@/components/Avatar";
 import NovedadesPopup from "@/components/NovedadesPopup";
+import { obtenerSeguidores } from "@/lib/followers";
 
 
 async function deletePost(formData: FormData) {
@@ -83,6 +84,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
     : eventosSemana === 1 ? "1 evento esta semana."
     : `${eventosSemana} eventos esta semana.`;
 
+  // Contador de seguidores: la cuenta con más seguidores del usuario (o de Go2 si admin).
+  const cuentasSeg = await obtenerSeguidores({ esAdmin: !!profile?.es_admin, userId: session.user.id });
+  const topSeg = cuentasSeg.find((c) => c.actual !== null) ?? null;
+
   const nextDate = keyDates?.[0];
   const daysUntil = nextDate
     ? Math.ceil((new Date(nextDate.fecha).getTime() - Date.now()) / 86400000)
@@ -96,6 +101,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
     { href: "/create",   icon: "✨", title: "Crear contenido",          subtitle: "Para todas tus redes sociales.", color: "#f9b23b", bg: "#fff8ef", locked: false },
     { href: "/dias",     icon: "📅", title: "Calendario de días clave", subtitle: subtituloCalendario,             color: "#93bf30", bg: "#f0f7e6", locked: !canUseFeature(profile, "dias_clave") },
     { href: "/stats",    icon: "📊", title: "Estadísticas",             subtitle: "Evolución de tu comunidad.",    color: "#ec4899", bg: "#fdf2f8", locked: !canUseFeature(profile, "stats_basic") },
+    { href: "/seguidores", icon: "📈", title: "Tus seguidores",          subtitle: "Cómo crece tu cuenta, día a día.", color: "#f9b23b", bg: "#fff8ef", locked: false },
   ];
 
   const RED_ICONS: Record<string, string> = { Instagram: "📸", Facebook: "👥", TikTok: "🎵", WhatsApp: "💬" };
@@ -144,6 +150,29 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
             : "¿Listo para crear tu primer post?"}
         </p>
       </div>
+
+      {/* Contador de seguidores — nº + variación del día, al entrar */}
+      {topSeg && topSeg.actual !== null && (
+        <div className="px-5 mb-5">
+          <Link href="/seguidores" className="block bg-white rounded-2xl p-4 shadow-sm transition-all active:scale-[0.98]">
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-sm font-bold text-gray-800">Tus seguidores · {topSeg.etiqueta}</p>
+              <span className="text-lg font-bold" style={{ color: "#f9b23b" }}>→</span>
+            </div>
+            <div className="flex items-end gap-2">
+              <span className="text-3xl font-bold text-gray-900 tabular-nums leading-none">
+                {topSeg.actual.toLocaleString("es-ES")}
+              </span>
+              {topSeg.deltaHoy !== null && topSeg.deltaHoy !== 0 && (
+                <span className="text-sm font-bold mb-0.5"
+                  style={{ color: topSeg.deltaHoy > 0 ? "#3f6212" : "#b91c1c" }}>
+                  {topSeg.deltaHoy > 0 ? "▲ +" : "▼ "}{topSeg.deltaHoy.toLocaleString("es-ES")} hoy
+                </span>
+              )}
+            </div>
+          </Link>
+        </div>
+      )}
 
       {/* Key date alert */}
       {nextDate && daysUntil !== null && daysUntil <= 14 && (

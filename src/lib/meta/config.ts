@@ -45,6 +45,10 @@ export const META_SCOPES = [
   "business_management",
   "instagram_basic",
   "instagram_content_publish",
+  // Anuncios pagados (modo anuncio). En Development, el admin/tester de la app
+  // puede usar ads_management SIN App Review sobre SUS propias cuentas publicitarias
+  // (p. ej. la de Go2). Para que OTROS usuarios lancen en sus cuentas → App Review.
+  "ads_management",
 ];
 
 /** ¿Está encendido el sistema de autopost? Interruptor global (criterio #6). */
