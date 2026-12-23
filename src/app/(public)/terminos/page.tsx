@@ -34,7 +34,7 @@ export default function TerminosPage() {
       <ul>
         <li>Generación automatizada de textos, imágenes y guiones para Instagram, Facebook y TikTok.</li>
         <li>Calendario editorial de días clave.</li>
-        <li>Generación semanal automática de un pack de contenido (en planes que lo incluyan).</li>
+        <li>Generación automática de publicaciones de contenido (en planes que lo incluyan).</li>
         <li>Estadísticas de actividad y herramientas de gestión del perfil de marca.</li>
       </ul>
 
@@ -143,7 +143,7 @@ export default function TerminosPage() {
       <p>El plan gratuito NO incluye los siguientes servicios, que requieren suscripción de pago:</p>
       <ul>
         <li>Publicación en TikTok.</li>
-        <li>Pack semanal automático de contenido.</li>
+        <li>Generación automática de publicaciones de contenido.</li>
         <li>Estadísticas avanzadas (analítica de evolución, comparativas, etc.).</li>
         <li>Generación ilimitada de publicaciones (por encima del cap mensual).</li>
       </ul>
