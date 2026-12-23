@@ -8,7 +8,6 @@ import { canUseFeature } from "@/lib/plans";
 import { calcularProximos, type DiaClave } from "@/lib/categorias";
 import Logo from "@/components/Logo";
 import Avatar from "@/components/Avatar";
-import NovedadesPopup from "@/components/NovedadesPopup";
 import { obtenerSeguidores } from "@/lib/followers";
 
 
@@ -112,17 +111,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
 
   return (
     <div className="max-w-lg mx-auto">
-      <NovedadesPopup
-        columna="popup_novedades_v25_visto"
-        titulo="Novedades: X y publicar desde el pack"
-        subtitulo="El pack ahora llega a X, cada imagen en la medida de su red, y publicas cada pieza con un botón."
-        items={[
-          { icono: "𝕏", titulo: "X entra al pack", descripcion: "El pack semanal ya genera para X, y cada imagen sale en la medida de su red (IG y Facebook vertical, X horizontal, LinkedIn cuadrada)." },
-          { icono: "📤", titulo: "Publica desde el pack", descripcion: "Cada día del pack tiene su botón para publicar en su red, sin salir de la app." },
-        ]}
-        ctaPrincipal={{ label: "Ver el pack", href: "/pack" }}
-        ctaSecundario={{ label: "Ver novedades", href: "https://generacion-o2.org/o2wave/#novedades" }}
-      />
       {/* Header */}
       <div className="px-5 pt-8 pb-4 flex items-center justify-between">
         <Logo size="md" />

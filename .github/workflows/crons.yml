@@ -14,7 +14,6 @@ on:
     - cron: "0 6 * * *"   # diario 06:00 UTC: autopost-tokens
     - cron: "30 6 * * *"  # diario 06:30 UTC: followers-snapshot
     - cron: "0 8 * * 1"   # lunes 08:00 UTC: autopost-generar
-    - cron: "0 7 * * 1"   # lunes 07:00 UTC: pack-semanal
     - cron: "0 8 * * 4"   # jueves 08:00 UTC: reel-recordatorio
   workflow_dispatch:
     inputs:
@@ -47,7 +46,6 @@ jobs:
             "0 6 * * *") paths="autopost-tokens" ;;
             "30 6 * * *") paths="followers-snapshot" ;;
             "0 8 * * 1") paths="autopost-generar" ;;
-            "0 7 * * 1") paths="pack-semanal" ;;
             "0 8 * * 4") paths="reel-recordatorio" ;;
             *) paths="${{ github.event.inputs.endpoint }}" ;;
           esac
