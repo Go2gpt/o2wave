@@ -161,18 +161,16 @@ function recortar(s: unknown, max: number): string {
   return t.length > max ? t.slice(0, max).trim() : t;
 }
 
-/** Genera una recomendación de anuncio pagado (3 variantes) para un ángulo/objetivo. */
-export async function generarRecomendacionAnuncio(opts: OpcionesAnuncio): Promise<RecomendacionAnuncio> {
-  const def = ANGULOS[opts.angulo];
-  const objetivo = opts.objetivo ?? "trafico";
-
-  const prompt = `Eres experto en publicidad de resultados en Meta/Instagram. Creas el copy de un ANUNCIO PAGADO para la app ${MARCA} (una IA que crea el contenido de redes sociales de la gente). El clic lleva a ${DESTINO}.
+/** Construye el prompt del generador de copy. `conFoto` adapta las instrucciones
+ *  cuando el usuario ha subido su propia imagen (la IA la observa y escribe acorde). */
+function construirPromptAnuncio(def: AnguloDef, objetivo: ObjetivoAnuncio, contexto: string | undefined, conFoto: boolean): string {
+  return `Eres experto en publicidad de resultados en Meta/Instagram. Creas el copy de un ANUNCIO PAGADO para la app ${MARCA} (una IA que crea el contenido de redes sociales de la gente). El clic lleva a ${DESTINO}.
 
 PÚBLICO Y PROMESA DE ESTE ANUNCIO: ${def.brief}
 Titular de referencia (puedes mejorarlo): "${def.titular_semilla}"
 OBJETIVO: ${objetivo === "registros" ? "que la persona se registre en la app" : objetivo === "alcance" ? "máximo alcance" : "clics a la web"}.
-${opts.contexto ? `CONTEXTO DEL CLIENTE: ${opts.contexto}` : ""}
-
+${contexto ? `${conFoto ? "COMENTARIO DEL CLIENTE SOBRE LA CAMPAÑA" : "CONTEXTO DEL CLIENTE"}: ${contexto}` : ""}
+${conFoto ? `\nEl cliente ha SUBIDO SU PROPIA FOTO (adjunta) para usarla como imagen del anuncio. OBSERVA la imagen con atención y escribe los textos ACORDES a lo que se ve en ella (personas, producto, lugar, ambiente, objeto principal), combinándolo con el comentario de arriba. El titular y los textos deben encajar con la foto, no contradecirla. No describas la foto literalmente: véndela. No inventes datos que no se vean ni se digan.\n` : ""}
 APLICA ESTAS BUENAS PRÁCTICAS SIEMPRE: ${PLAYBOOK}
 
 Reglas de lenguaje: español estándar neutro; NO uses "-e" inclusivo; la arroba (tod@s) sí se permite. No inventes datos, cifras ni promesas que la app no cumpla.
@@ -191,11 +189,10 @@ Devuelve SOLO un JSON con esta forma exacta (3 variantes, cambiando el ÁNGULO/g
   ]
 }
 Exactamente 3 variantes.`;
+}
 
-  const res = await anthropic.messages.create({ model: MODEL, max_tokens: 900, messages: [{ role: "user", content: prompt }] });
-  const txt = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+function parsearVariantes(txt: string): VarianteAnuncio[] {
   const data = extraerJSON(txt) as { variantes?: unknown[] };
-
   const variantes: VarianteAnuncio[] = (data.variantes ?? []).slice(0, 3).map((v) => {
     const o = (v ?? {}) as Record<string, unknown>;
     return {
@@ -207,17 +204,59 @@ Exactamente 3 variantes.`;
       angulo_hook: recortar(o.angulo_hook || "PAS", 30),
     };
   });
-
   if (variantes.length === 0) throw new Error("La IA no devolvió variantes de anuncio.");
+  return variantes;
+}
 
+function ensamblarRecomendacion(opts: OpcionesAnuncio, objetivo: ObjetivoAnuncio, variantes: VarianteAnuncio[]): RecomendacionAnuncio {
   return {
     angulo: opts.angulo,
     objetivo,
     destino: DESTINO,
     color: opts.color ?? "dark",
     variantes,
-    publico: def.publico,
+    publico: ANGULOS[opts.angulo].publico,
     presupuesto: PRESUPUESTO_TEST,
     nota: NOTA_HONESTA,
   };
+}
+
+/** Genera una recomendación de anuncio pagado (3 variantes) para un ángulo/objetivo. */
+export async function generarRecomendacionAnuncio(opts: OpcionesAnuncio): Promise<RecomendacionAnuncio> {
+  const def = ANGULOS[opts.angulo];
+  const objetivo = opts.objetivo ?? "trafico";
+  const prompt = construirPromptAnuncio(def, objetivo, opts.contexto, false);
+  const res = await anthropic.messages.create({ model: MODEL, max_tokens: 900, messages: [{ role: "user", content: prompt }] });
+  const txt = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  return ensamblarRecomendacion(opts, objetivo, parsearVariantes(txt));
+}
+
+export type MimeImagenAnuncio = "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+
+export interface OpcionesAnuncioFoto extends OpcionesAnuncio {
+  /** Imagen propia del cliente en base64 (sin el prefijo data:). */
+  imagenBase64: string;
+  imagenMime: MimeImagenAnuncio;
+}
+
+/** Como generarRecomendacionAnuncio, pero la IA OBSERVA la foto propia del cliente
+ *  (multimodal) y escribe los textos acordes a lo que se ve. La imagen del creativo
+ *  es la foto del cliente (la monta la ruta), aquí solo generamos el copy. */
+export async function generarRecomendacionAnuncioConFoto(opts: OpcionesAnuncioFoto): Promise<RecomendacionAnuncio> {
+  const def = ANGULOS[opts.angulo];
+  const objetivo = opts.objetivo ?? "trafico";
+  const prompt = construirPromptAnuncio(def, objetivo, opts.contexto, true);
+  const res = await anthropic.messages.create({
+    model: MODEL,
+    max_tokens: 900,
+    messages: [{
+      role: "user",
+      content: [
+        { type: "image", source: { type: "base64", media_type: opts.imagenMime, data: opts.imagenBase64 } },
+        { type: "text", text: prompt },
+      ],
+    }],
+  });
+  const txt = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  return ensamblarRecomendacion(opts, objetivo, parsearVariantes(txt));
 }

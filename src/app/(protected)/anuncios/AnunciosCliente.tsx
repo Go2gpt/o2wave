@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import type { AnguloAnuncio, ObjetivoAnuncio, RecomendacionAnuncio, VarianteAnuncio, PublicoSugerido, PresupuestoSugerido } from "@/lib/anuncios";
 
 /**
@@ -36,6 +36,8 @@ interface EstadoVariante {
   imagen: string;
   imagen916?: string;
   ocupado?: boolean;
+  /** El creativo es la foto propia del cliente (no un banner tipográfico). */
+  esFoto?: boolean;
 }
 
 function Etiqueta({ editado, onReset }: { editado: boolean; onReset: () => void }) {
@@ -124,18 +126,52 @@ export default function AnunciosCliente({ esAdmin = false }: { esAdmin?: boolean
   const [copiado, setCopiado] = useState<number | null>(null);
   // Lanzamiento automático en Meta (solo admin). Estado por variante.
   const [lanz, setLanz] = useState<Record<number, LanzEstado>>({});
+  // Foto propia opcional: si la sube, la IA la observa y los textos van acordes, y
+  // el creativo del anuncio es la foto (no el banner tipográfico).
+  const [foto, setFoto] = useState<File | null>(null);
+  const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [fotoError, setFotoError] = useState("");
+  const fotoInputRef = useRef<HTMLInputElement>(null);
+
+  function elegirFoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setFotoError("");
+    const okMime = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"].includes(file.type);
+    const okExt = /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+    if (!okMime && !okExt) { setFotoError("Usa una imagen JPG, PNG, WEBP o HEIC."); return; }
+    if (file.size > 10 * 1024 * 1024) { setFotoError("La foto supera el límite de 10 MB."); return; }
+    if (fotoPreview) URL.revokeObjectURL(fotoPreview);
+    setFoto(file);
+    setFotoPreview(URL.createObjectURL(file));
+  }
+  function quitarFoto() {
+    if (fotoPreview) URL.revokeObjectURL(fotoPreview);
+    setFoto(null); setFotoPreview(null); setFotoError("");
+  }
 
   async function generar() {
     if (!perfil) return;
     setCargando(true); setError(null); setLanz({});
     try {
-      const res = await fetch("/api/anuncios", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accion: "recomendar", angulo: perfil, objetivo, contexto }),
-      });
+      let res: Response;
+      if (foto) {
+        // Multipart: mandamos la foto + el resto en payload. La IA la observa.
+        const fd = new FormData();
+        fd.append("payload", JSON.stringify({ accion: "recomendar", angulo: perfil, objetivo, contexto }));
+        fd.append("imagen", foto);
+        res = await fetch("/api/anuncios", { method: "POST", body: fd });
+      } else {
+        res = await fetch("/api/anuncios", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accion: "recomendar", angulo: perfil, objetivo, contexto }),
+        });
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "No se pudo generar el anuncio");
       const r = data.recomendacion as RecomendacionAnuncio;
+      const esFoto = data.esFoto === true;
       setRec(r);
       setPublico({ ...r.publico, intereses: [...r.publico.intereses] });
       setPresupuesto({ ...r.presupuesto });
@@ -143,6 +179,7 @@ export default function AnunciosCliente({ esAdmin = false }: { esAdmin?: boolean
         original: v, actual: { ...v },
         pintado: { titular: v.titular, subtitulo: v.subtitulo, cta: v.cta },
         imagen: (data.creativos as string[])[i],
+        esFoto,
       })));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
@@ -156,6 +193,8 @@ export default function AnunciosCliente({ esAdmin = false }: { esAdmin?: boolean
   }
 
   function imagenDesfasada(v: EstadoVariante) {
+    // Con foto propia, editar el texto no cambia la imagen (es la foto del cliente).
+    if (v.esFoto) return false;
     return CAMPOS_IMAGEN.some((c) => v.actual[c] !== v.pintado[c]);
   }
 
@@ -323,6 +362,26 @@ export default function AnunciosCliente({ esAdmin = false }: { esAdmin?: boolean
         className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm bg-white text-gray-900 mb-4"
       />
 
+      {/* Foto propia (opcional): la IA la observa y escribe los textos acordes. */}
+      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Tu foto (opcional)</label>
+      <p className="text-xs text-gray-500 mb-2 leading-snug">Sube tu propia imagen y la IA escribirá el titular y los textos <b>acordes a lo que se ve</b> en ella. Si no subes ninguna, generamos un creativo de marca tipográfico.</p>
+      {foto && fotoPreview ? (
+        <div className="flex items-center gap-3 mb-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={fotoPreview} alt="Tu foto" className="w-20 h-20 rounded-xl object-cover border-2" style={{ borderColor: NARANJA }} />
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-gray-700 truncate">{foto.name}</p>
+            <button type="button" onClick={quitarFoto} className="text-sm font-bold" style={{ color: "#dc2743" }}>Quitar</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" onClick={() => fotoInputRef.current?.click()} className="w-full mb-4 rounded-xl border-2 border-dashed py-3 text-sm font-bold" style={{ borderColor: NARANJA, color: "#8a5a00" }}>
+          📷 Subir mi foto
+        </button>
+      )}
+      {fotoError && <p className="text-xs text-red-600 font-medium mb-3">⚠️ {fotoError}</p>}
+      <input ref={fotoInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" onChange={elegirFoto} className="hidden" />
+
       <button
         type="button" onClick={generar} disabled={!perfil || cargando}
         className="w-full rounded-2xl py-3 font-bold text-sm disabled:opacity-50"
@@ -368,19 +427,33 @@ export default function AnunciosCliente({ esAdmin = false }: { esAdmin?: boolean
                 <Campo label="Texto principal" valor={v.actual.copy_primario} original={v.original.copy_primario} max={125} multilinea onChange={(x) => editar(i, "copy_primario", x)} />
                 <Campo label="Titular de Meta" valor={v.actual.titular_meta} original={v.original.titular_meta} max={40} onChange={(x) => editar(i, "titular_meta", x)} />
 
-                <div className="grid grid-cols-3 gap-2 mt-2">
-                  <button type="button" disabled={v.ocupado} onClick={() => descargarFormato(i, "4:5")} className="text-xs font-bold rounded-xl py-2" style={{ background: "#101010", color: "#fff" }}>
-                    Feed 4:5
-                  </button>
-                  <button type="button" disabled={v.ocupado} onClick={() => descargarFormato(i, "9:16")} className="text-xs font-bold rounded-xl py-2" style={{ background: "#101010", color: "#fff" }}>
-                    Stories 9:16
-                  </button>
+                <div className={`grid ${v.esFoto ? "grid-cols-2" : "grid-cols-3"} gap-2 mt-2`}>
+                  {v.esFoto ? (
+                    <button type="button" onClick={() => descargar(v.imagen, `anuncio-o2wave-v${i + 1}.jpg`)} className="text-xs font-bold rounded-xl py-2" style={{ background: "#101010", color: "#fff" }}>
+                      Descargar foto
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" disabled={v.ocupado} onClick={() => descargarFormato(i, "4:5")} className="text-xs font-bold rounded-xl py-2" style={{ background: "#101010", color: "#fff" }}>
+                        Feed 4:5
+                      </button>
+                      <button type="button" disabled={v.ocupado} onClick={() => descargarFormato(i, "9:16")} className="text-xs font-bold rounded-xl py-2" style={{ background: "#101010", color: "#fff" }}>
+                        Stories 9:16
+                      </button>
+                    </>
+                  )}
                   <button type="button" onClick={() => copiarCopy(i)} className="text-xs font-bold rounded-xl py-2" style={{ background: VERDE, color: "#22330a" }}>
                     {copiado === i ? "¡Copiado!" : "Copiar texto"}
                   </button>
                 </div>
 
-                {esAdmin && (() => {
+                {esAdmin && v.esFoto && (
+                  <div className="mt-3 pt-3 border-t border-gray-100">
+                    <p className="text-[11px] text-gray-500 leading-snug">Con foto propia: descárgala y lánzala desde «Promocionar» en Instagram/Meta. El lanzamiento automático en Meta llegará también para fotos.</p>
+                  </div>
+                )}
+
+                {esAdmin && !v.esFoto && (() => {
                   const L = lanz[i];
                   return (
                     <div className="mt-3 pt-3 border-t border-gray-100">
