@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase-server";
 import { createAdminClient } from "@/lib/supabase-admin";
-import { publicacionDirectaHabilitada } from "@/lib/flags";
+import { publicacionDirectaHabilitada, esAdmin } from "@/lib/flags";
 import { publishAtEnDia } from "@/lib/autopost/schedule";
 
 export const dynamic = "force-dynamic";
@@ -33,22 +33,51 @@ export async function POST(request: NextRequest) {
   if (fecha < hoyMadrid) return NextResponse.json({ error: "Elige hoy o un día futuro." }, { status: 400 });
 
   const admin = createAdminClient();
+  const userId = user.id;
 
-  // Cuentas destino del usuario (propias y activas).
-  type Cuenta = { id: string; etiqueta: string; ig_username: string | null; ig_user_id: string | null };
+  // Cuentas destino. Las propias (user_social_accounts) y, para admins reales,
+  // también las del SISTEMA (autopost de Go2) con id prefijado "autopost:".
+  type Cuenta = {
+    id: string; etiqueta: string; ig_username: string | null; ig_user_id: string | null;
+    // Si la cuenta ES del sistema (autopost), referencia directa para encolar.
+    auto?: { id: string; perfil_publicacion: unknown };
+  };
+
+  // Cuentas del sistema (autopost de Go2), solo para admins reales.
+  async function cargarSistema(): Promise<Cuenta[]> {
+    if (!(await esAdmin(supabase, userId))) return [];
+    const { data } = await admin.from("autopost_cuentas")
+      .select("id, etiqueta, ig_username, ig_user_id, perfil_publicacion, activo")
+      .eq("activo", true);
+    return (data || []).map((a) => ({
+      id: `autopost:${a.id}`, etiqueta: a.etiqueta, ig_username: a.ig_username, ig_user_id: a.ig_user_id,
+      auto: { id: a.id, perfil_publicacion: a.perfil_publicacion },
+    }));
+  }
+
   let cuentas: Cuenta[] = [];
   if (ambas) {
     const { data } = await admin.from("user_social_accounts")
       .select("id, etiqueta, ig_username, ig_user_id")
-      .eq("user_id", user.id).eq("activo", true);
-    cuentas = data || [];
+      .eq("user_id", userId).eq("activo", true);
+    const propias: Cuenta[] = data || [];
+    const igPropias = new Set(propias.map((c) => c.ig_user_id).filter(Boolean));
+    // Añade las del sistema que el admin no tenga ya como propia (dedupe por IG).
+    const sistema = (await cargarSistema()).filter((s) => !s.ig_user_id || !igPropias.has(s.ig_user_id));
+    cuentas = [...propias, ...sistema];
   } else {
     if (!cuenta_social_id) return NextResponse.json({ error: "Falta la cuenta." }, { status: 400 });
-    const { data } = await admin.from("user_social_accounts")
-      .select("id, user_id, etiqueta, ig_username, ig_user_id")
-      .eq("id", cuenta_social_id).maybeSingle();
-    if (!data || data.user_id !== user.id) return NextResponse.json({ error: "Cuenta no encontrada." }, { status: 404 });
-    cuentas = [data];
+    if (cuenta_social_id.startsWith("autopost:")) {
+      const found = (await cargarSistema()).find((s) => s.id === cuenta_social_id);
+      if (!found) return NextResponse.json({ error: "Cuenta no encontrada." }, { status: 404 });
+      cuentas = [found];
+    } else {
+      const { data } = await admin.from("user_social_accounts")
+        .select("id, user_id, etiqueta, ig_username, ig_user_id")
+        .eq("id", cuenta_social_id).maybeSingle();
+      if (!data || data.user_id !== userId) return NextResponse.json({ error: "Cuenta no encontrada." }, { status: 404 });
+      cuentas = [data];
+    }
   }
   if (cuentas.length === 0) return NextResponse.json({ error: "No tienes cuentas conectadas." }, { status: 400 });
 
@@ -72,7 +101,7 @@ export async function POST(request: NextRequest) {
     if (!c.ig_user_id) continue; // sin Instagram vinculado no se puede programar
     nombres.push(c.ig_username ? `@${c.ig_username}` : c.etiqueta);
 
-    const auto = autoPorIg[c.ig_user_id];
+    const auto = c.auto ?? autoPorIg[c.ig_user_id];
     if (auto) {
       // Cuenta de Go2: cola de autopost (sistema de siempre, intacto).
       const { error } = await admin.from("autopost_posts").insert({
