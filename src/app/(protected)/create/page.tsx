@@ -118,7 +118,7 @@ function CreateInner() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
       const { data: profile } = await supabase.from("profiles").select("nombre_entidad, tipo_entidad, es_admin, plan_actual, plan_estado, posts_gratis_usados, idioma_principal").eq("id", user.id).single();
-      setGating({ plan_actual: profile?.plan_actual, plan_estado: profile?.plan_estado, es_admin: profile?.es_admin, posts_gratis_usados: profile?.posts_gratis_usados });
+      setGating({ plan_actual: profile?.plan_actual, plan_estado: profile?.plan_estado, es_admin: profile?.es_admin, posts_gratis_usados: profile?.posts_gratis_usados, tipo_entidad: profile?.tipo_entidad });
       // El selector de idioma arranca con el idioma por defecto del perfil (editable por post).
       if (profile?.idioma_principal === "es" || profile?.idioma_principal === "ca" || profile?.idioma_principal === "en") {
         setIdiomaPost(profile.idioma_principal);

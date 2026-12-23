@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
 
   const admin = createAdminClient();
   const { data: profile } = await admin
-    .from("profiles").select("id, plan_actual, plan_estado, es_admin").eq("id", user.id).single();
+    .from("profiles").select("id, plan_actual, plan_estado, es_admin, tipo_entidad").eq("id", user.id).single();
   if (!profile || !canUseFeature(profile, "pack_semanal") || !isPlanActivo(profile)) {
     return NextResponse.json({ error: "Tu plan no incluye esta función." }, { status: 403 });
   }

@@ -15,6 +15,21 @@ import { CATEGORIA_LABEL, categoriasParaTipo } from "@/lib/categorias";
 import { grupoCuenta, labelCampoPerfil, tituloBloquePerfil, mostrarCampoEnPerfil } from "@/lib/copys-por-tipo";
 import type { ProyectoPropio, Colaboracion, TipoRelacion } from "@/types";
 
+/**
+ * Normaliza un teléfono a E.164 (con "+") para el opt-in de WhatsApp. Acepta ya
+ * en internacional ("+34…") y, por comodidad, números españoles sin prefijo
+ * (9 dígitos que empiezan por 6/7/8/9, o "34" + 9 dígitos). Devuelve null si no
+ * reconoce un número válido (el guardado del perfil no se bloquea; solo se omite
+ * el opt-in y se avisa).
+ */
+function aE164(tel: string): string | null {
+  const limpio = tel.replace(/[\s()\-.]/g, "");
+  if (/^\+[1-9]\d{6,14}$/.test(limpio)) return limpio;
+  if (/^34[6789]\d{8}$/.test(limpio)) return `+${limpio}`;
+  if (/^[6789]\d{8}$/.test(limpio)) return `+34${limpio}`;
+  return null;
+}
+
 // Copys del bloque "Datos de la …" (cabecera) ramificados por tipo de cuenta.
 const COPY_DATOS: Record<string, { titulo: string; nombre: string; placeholder?: string }> = {
   ong: { titulo: "Datos de la entidad", nombre: "Nombre de la entidad" },
@@ -56,6 +71,7 @@ export interface ProfileData {
   plan_estado: string | null;
   instagram: string | null;
   telefono: string | null;
+  whatsapp_consent?: boolean | null;
 }
 
 const NOMBRE_PLAN: Record<string, string> = {
@@ -99,6 +115,7 @@ interface Editable {
   novedad_semanal_activa: boolean;
   instagram: string;
   telefono: string;
+  whatsapp_consent: boolean;
 }
 
 /** Entradas vacías para los repeaters. */
@@ -271,6 +288,7 @@ export default function ProfileForm({
     novedad_semanal_activa: initial.novedad_semanal_activa ?? false,
     instagram: initial.instagram || "",
     telefono: initial.telefono || "",
+    whatsapp_consent: !!initial.whatsapp_consent,
   };
 
   const [form, setForm] = useState<Editable>(initEditable);
@@ -359,6 +377,34 @@ export default function ProfileForm({
       telefono: form.telefono.trim() || null,
     }).eq("id", initial.id).then(() => {}, () => {});
 
+    // Consentimiento de avisos por WhatsApp: best-effort aparte (columna nueva;
+    // si aún no se aplicó la migración, no rompe el guardado del resto).
+    await supabase.from("profiles").update({
+      whatsapp_consent: form.whatsapp_consent,
+    }).eq("id", initial.id).then(() => {}, () => {});
+
+    // Opt-in de avisos por WhatsApp: si la persona marca el consentimiento y el
+    // teléfono es reconocible, lo registramos en whatsapp_optin (fuente "app-ficha").
+    // Un número no reconocible NO bloquea el guardado: avisamos al final.
+    let avisoConsent: string | null = null;
+    if (form.whatsapp_consent) {
+      const e164 = aE164(form.telefono);
+      if (!e164) {
+        avisoConsent = "Perfil guardado. Para los avisos por WhatsApp, revisa el teléfono con prefijo (p. ej. +34 600 000 000).";
+      } else {
+        try {
+          const res = await fetch("/api/whatsapp/optin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ telefono: e164, consentimiento: true, origen: "app-ficha" }),
+          });
+          if (!res.ok) avisoConsent = "Perfil guardado, pero no pudimos registrar el alta de WhatsApp. Inténtalo más tarde.";
+        } catch {
+          avisoConsent = "Perfil guardado, pero no pudimos registrar el alta de WhatsApp. Inténtalo más tarde.";
+        }
+      }
+    }
+
     // Proyectos/colaboraciones/novedad: best-effort aparte (columnas de la
     // migración v2.4; si aún no se aplicó, no rompe el guardado del resto).
     await supabase.from("profiles").update({
@@ -384,7 +430,13 @@ export default function ProfileForm({
     }
 
     setSaving(false);
-    setToast({ message: "Cambios guardados", type: "success" });
+    setToast(avisoConsent
+      ? { message: avisoConsent, type: "error" }
+      : { message: "Cambios guardados", type: "success" });
+
+    // Si hubo aviso del consentimiento, nos quedamos en la ficha para que puedan
+    // corregir el teléfono (no redirigimos aunque venga ?volver=).
+    if (avisoConsent) { router.refresh(); return; }
 
     // Si venimos de otra pantalla (?volver=/ruta), volvemos allí tras guardar.
     // Validamos que sea una ruta interna (empieza por "/" pero no "//", para
@@ -455,6 +507,21 @@ export default function ProfileForm({
           <TextField label="Teléfono / WhatsApp" value={form.telefono} onChange={(v) => set("telefono", v)} max={30}
             placeholder="+34 600 000 000"
             hint="Para avisarte de novedades y de tu pack semanal. No lo compartimos con nadie." />
+          <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">
+            <input
+              type="checkbox"
+              checked={form.whatsapp_consent}
+              onChange={(e) => set("whatsapp_consent", e.target.checked)}
+              className="w-4 h-4 mt-0.5 shrink-0"
+              style={{ accentColor: "#f9b23b" }}
+            />
+            <span className="text-[13px] text-gray-600 leading-snug">
+              Quiero recibir los avisos de Generación o2 por <strong>WhatsApp</strong> en este número.
+              <span className="block text-[11px] text-gray-400 mt-0.5">
+                Solo avisos de Go2. Puedes darte de baja cuando quieras escribiendo <strong>BAJA</strong> por WhatsApp.
+              </span>
+            </span>
+          </label>
         </section>
 
         {/* Sección — Mi suscripción (Stripe Billing Portal). No se muestra a admins. */}

@@ -87,10 +87,10 @@ export async function POST(req: NextRequest) {
 
     const { data: profile } = await supabase
       .from("profiles")
-      .select("plan_actual, plan_estado, es_admin, posts_gratis_usados, sector, mision_valores, publico_objetivo, acepta_mencion_go2")
+      .select("plan_actual, plan_estado, es_admin, posts_gratis_usados, tipo_entidad, sector, mision_valores, publico_objetivo, acepta_mencion_go2")
       .eq("id", user.id).single();
 
-    const gating: PerfilGating = { plan_actual: profile?.plan_actual, plan_estado: profile?.plan_estado, es_admin: profile?.es_admin, posts_gratis_usados: profile?.posts_gratis_usados };
+    const gating: PerfilGating = { plan_actual: profile?.plan_actual, plan_estado: profile?.plan_estado, es_admin: profile?.es_admin, posts_gratis_usados: profile?.posts_gratis_usados, tipo_entidad: profile?.tipo_entidad };
     const perfilGating = { ...gating, id: user.id };
 
     // Modo Demo (solo admin): Neutral / ONG / Empresa / Creator. Cambia el rol y,
