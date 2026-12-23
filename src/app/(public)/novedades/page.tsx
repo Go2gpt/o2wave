@@ -138,10 +138,6 @@ const BODY = `
         <p>Tu titular con tus colores y tu logo, sin generar foto. Rápido y reconocible.</p>
       </div>
       <div class="item">
-        <div class="t"><span class="e">📦</span> Pack semanal automático</div>
-        <p>7 días de contenido listos cada semana, con su PDF para revisar de un vistazo.</p>
-      </div>
-      <div class="item">
         <div class="t"><span class="e">📅</span> Días clave</div>
         <p>Calendario de efemérides y tus propias fechas: un post a medida con un clic.</p>
       </div>
