@@ -3,8 +3,16 @@ import type { PlanActual, PlanCiclo } from "@/types";
 /* ------------------------------ Feature gating ------------------------------ */
 
 /** Qué features incluye cada plan. Las redes usan slug en minúscula (instagram/facebook/tiktok/whatsapp). */
-const FEATURES_FULL = ["instagram", "facebook", "whatsapp", "tiktok", "linkedin", "text_image", "dias_clave", "stats_basic", "pack_semanal", "stats_advanced", "posts_ilimitados", "multi_marca", "api_access"];
+const FEATURES_FULL = ["instagram", "facebook", "whatsapp", "tiktok", "linkedin", "text_image", "dias_clave", "stats_basic", "pack_semanal", "stats_advanced", "posts_ilimitados", "multi_marca", "api_access", "programador"];
 const FEATURES_FREE = ["instagram", "facebook", "whatsapp", "text_image", "dias_clave", "stats_basic"];
+/**
+ * Modelo v4 — tier GRATIS de particular/empresa: generoso pero SIN la capa Pro
+ * (automatización + inteligencia + volumen). Tiene todas las redes y creación
+ * con IA, pero NO: pack_semanal (generador diario automático), stats_advanced
+ * (estrategias/contador v2), programador ni posts_ilimitados. El tope de volumen
+ * (10/mes) lo aplica limitePostsMes. Las ONG sin recursos tienen FEATURES_FULL.
+ */
+const FEATURES_PARTICULAR_FREE = ["instagram", "facebook", "whatsapp", "tiktok", "linkedin", "text_image", "dias_clave", "stats_basic"];
 
 export const FEATURES: Record<string, string[]> = {
   // Modelo vigente v3.0: free (limitado) / pro y pro_nonprofit (idénticos, full).
@@ -30,14 +38,35 @@ export interface PerfilGating {
   plan_estado?: string | null;
   es_admin?: boolean | null;
   posts_gratis_usados?: number | null;
+  /** ong | empresa | particular. Decide el set del tier gratuito: ONG (sin recursos) = full. */
+  tipo_entidad?: string | null;
+}
+
+/** ¿El perfil es una ONG? (tipo_entidad empieza por "ong"). */
+function esOng(tipo: string | null | undefined): boolean {
+  return (tipo ?? "").startsWith("ong");
+}
+
+/** Planes cuyo set de features depende del tipo de entidad (tier gratuito). */
+const PLANES_GRATIS = new Set(["free", "ong_pequena"]);
+
+/**
+ * Features EFECTIVAS de un perfil. Para el tier gratuito (free/ong_pequena/null)
+ * resuelve por tipo_entidad: ONG → full (misión); particular/empresa → sin capa Pro.
+ * Para planes de pago/legacy devuelve su lista de FEATURES. (No aplica el bypass admin.)
+ */
+export function featuresDe(profile: PerfilGating | null): string[] {
+  if (!profile) return FEATURES_PARTICULAR_FREE;
+  const plan = profile.plan_actual ?? "ong_pequena";
+  if (!PLANES_GRATIS.has(plan)) return FEATURES[plan] ?? FEATURES_PARTICULAR_FREE;
+  return esOng(profile.tipo_entidad) ? FEATURES_FULL : FEATURES_PARTICULAR_FREE;
 }
 
 /** ¿El plan del usuario incluye esta feature? Admin → siempre true. */
 export function canUseFeature(profile: PerfilGating | null, feature: string): boolean {
   if (!profile) return false;
   if (profile.es_admin) return true;
-  const plan = profile.plan_actual ?? "ong_pequena";
-  return (FEATURES[plan] ?? FEATURES.ong_pequena).includes(feature);
+  return featuresDe(profile).includes(feature);
 }
 
 /**
@@ -60,8 +89,8 @@ export function isPlanActivo(profile: PerfilGating | null): boolean {
 export function puedeGenerarPostGratis(profile: PerfilGating | null): boolean {
   if (!profile) return false;
   if (profile.es_admin) return true;
+  if (featuresDe(profile).includes("posts_ilimitados")) return true; // pro, ONG sin recursos, legacy ilimitados
   const plan = profile.plan_actual ?? "ong_pequena";
-  if (FEATURES[plan]?.includes("posts_ilimitados")) return true; // pro, ong_mediana
   const usados = profile.posts_gratis_usados ?? 0;
   if (plan === "standard" || plan === "earlybird") return usados < LIMITE_POSTS_STANDARD;
   return usados < LIMITE_POSTS_GRATIS;
@@ -71,8 +100,8 @@ export function puedeGenerarPostGratis(profile: PerfilGating | null): boolean {
 export function limitePostsMes(profile: PerfilGating | null): number {
   if (!profile) return LIMITE_POSTS_GRATIS;
   if (profile.es_admin) return Infinity;
+  if (featuresDe(profile).includes("posts_ilimitados")) return Infinity;
   const plan = profile.plan_actual ?? "ong_pequena";
-  if (FEATURES[plan]?.includes("posts_ilimitados")) return Infinity;
   if (plan === "standard" || plan === "earlybird") return LIMITE_POSTS_STANDARD;
   return LIMITE_POSTS_GRATIS;
 }
