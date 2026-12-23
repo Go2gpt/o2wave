@@ -271,7 +271,7 @@ export default function PlansView({ autenticado, esAdmin, grupo, planActual, ace
                           <li>Presupuesto anual inferior a 50.000 €.</li>
                           <li>Máximo 1 trabajador remunerado (resto voluntariado).</li>
                           <li>10 publicaciones al mes (Instagram y Facebook).</li>
-                          <li>Sin TikTok.</li>
+                          <li>Sin TikTok ni publicaciones automáticas (Hoy y mañana).</li>
                         </ul>
                         <Link href="/terminos#plan-gratuito" className="inline-block mt-2 font-semibold" style={{ color: "#93bf30" }}>
                           Leer texto legal completo →

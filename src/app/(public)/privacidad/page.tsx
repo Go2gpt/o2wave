@@ -66,7 +66,7 @@ export default function PrivacidadPage() {
         <tbody>
           <tr><td>Prestación del Servicio (creación de cuenta, generación de contenido, gestión de la suscripción)</td><td>Ejecución del contrato</td></tr>
           <tr><td>Facturación y cumplimiento de obligaciones fiscales</td><td>Cumplimiento de obligación legal</td></tr>
-          <tr><td>Envío de comunicaciones transaccionales (confirmaciones, avisos de pago, generación del pack semanal, recuperación de contraseña)</td><td>Ejecución del contrato</td></tr>
+          <tr><td>Envío de comunicaciones transaccionales (confirmaciones, avisos de pago, generación automática de publicaciones, recuperación de contraseña)</td><td>Ejecución del contrato</td></tr>
           <tr><td>Soporte al usuario</td><td>Ejecución del contrato</td></tr>
           <tr><td>Prevención de fraude y uso indebido del Servicio</td><td>Interés legítimo</td></tr>
           <tr><td>Mejora del Servicio (análisis estadístico agregado y anónimo)</td><td>Interés legítimo</td></tr>

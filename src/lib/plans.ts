@@ -127,7 +127,7 @@ export const PLANES: PlanMeta[] = [
   {
     id: "free", nombre: "Free", para: "ong", precioMensual: 0, precioAnual: 0,
     features: ["Instagram y Facebook", "Texto + imágenes con IA", "Calendario de días clave", "10 publicaciones al mes"],
-    noIncluye: ["X, LinkedIn y TikTok", "Pack semanal automático", "Posts ilimitados"],
+    noIncluye: ["X, LinkedIn y TikTok", "Hoy y mañana (publicaciones automáticas)", "Posts ilimitados"],
   },
   {
     id: "pro", nombre: "Pro", para: "empresa", precioMensual: 4.95, precioAnual: null, destacado: true,

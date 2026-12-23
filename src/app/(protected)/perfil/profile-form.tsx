@@ -247,7 +247,7 @@ function ColaboracionesRepeater({ items, onChange }: { items: Colaboracion[]; on
           </div>
           <label className="flex items-center gap-2 cursor-pointer">
             <input type="checkbox" checked={it.recurrente} onChange={(e) => upd(i, { recurrente: e.target.checked })} className="w-4 h-4" style={{ accentColor: "#f9b23b" }} />
-            <span className="text-sm text-gray-700">Recurrente (prioritaria en el pack semanal)</span>
+            <span className="text-sm text-gray-700">Recurrente (prioritaria en Hoy y mañana)</span>
           </label>
         </div>
       ))}
@@ -506,7 +506,7 @@ export default function ProfileForm({
             hint="Tu usuario de Instagram. o2Wave lo usará para aprender tu estilo y escribir más parecido a ti." />
           <TextField label="Teléfono / WhatsApp" value={form.telefono} onChange={(v) => set("telefono", v)} max={30}
             placeholder="+34 600 000 000"
-            hint="Para avisarte de novedades y de tu pack semanal. No lo compartimos con nadie." />
+            hint="Para avisarte de novedades y de tus publicaciones Hoy y mañana. No lo compartimos con nadie." />
           <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1">
             <input
               type="checkbox"
@@ -701,12 +701,12 @@ export default function ProfileForm({
           </button>
         </section>
 
-        {/* Sección — Pack semanal automático */}
+        {/* Sección — Hoy y mañana (generador diario) */}
         <section id="pack-semanal" className="bg-white rounded-2xl p-4 shadow-sm space-y-4 scroll-mt-20">
           <button type="button" onClick={() => setPackActivo((v) => !v)} className="w-full flex items-center justify-between">
             <div className="text-left">
-              <h2 className="text-sm font-bold text-gray-800">Pack semanal automático</h2>
-              <p className="text-xs text-gray-400 mt-0.5">Activar envío semanal automático</p>
+              <h2 className="text-sm font-bold text-gray-800">Hoy y mañana</h2>
+              <p className="text-xs text-gray-400 mt-0.5">Activar tus publicaciones automáticas de cada día</p>
             </div>
             <div className="w-11 h-6 rounded-full relative transition-all flex-shrink-0"
               style={{ backgroundColor: packActivo ? "#f9b23b" : "#e5e7eb" }}>
@@ -742,13 +742,13 @@ export default function ProfileForm({
                 </div>
               </div>
 
-              {/* Novedad de la semana: si está activa, el pack incluye 1 proyecto propio. */}
+              {/* Novedad de la semana: si está activa, se incluye 1 proyecto propio. */}
               <div className="pt-1 border-t border-gray-100">
                 <button type="button" onClick={() => set("novedad_semanal_activa", !form.novedad_semanal_activa)}
                   className="w-full flex items-center justify-between">
                   <div className="text-left pr-3">
                     <p className="text-sm font-semibold text-gray-700">¿Tienes una novedad esta semana?</p>
-                    <p className="text-xs text-gray-400 mt-0.5">Si la activas, el pack incluirá 1 post de un proyecto propio con este hito. Si no, no se publican proyectos propios.</p>
+                    <p className="text-xs text-gray-400 mt-0.5">Si la activas, se incluirá 1 post de un proyecto propio con este hito. Si no, no se publican proyectos propios.</p>
                   </div>
                   <div className="w-11 h-6 rounded-full relative transition-all flex-shrink-0"
                     style={{ backgroundColor: form.novedad_semanal_activa ? "#f9b23b" : "#e5e7eb" }}>
