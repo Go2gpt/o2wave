@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">o2Wave</string>
+    <string name="title_activity_main">o2Wave</string>
+    <string name="package_name">app.o2wave</string>
+    <string name="custom_url_scheme">app.o2wave</string>
+</resources>
