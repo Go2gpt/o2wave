@@ -105,6 +105,69 @@ export async function publicarEnInstagram(
   }
 }
 
+/**
+ * Publica un CARRUSEL en Instagram (2–10 imágenes): un contenedor hijo por
+ * imagen (is_carousel_item=true) → poll de cada hijo → contenedor padre
+ * (media_type=CAROUSEL, children=ids) → poll → media_publish. Mismo Page token.
+ * Las imágenes deben servirse por HTTPS público (Meta las descarga).
+ */
+export async function publicarCarruselEnInstagram(
+  igUserId: string, pageToken: string, imageUrls: string[], caption: string,
+): Promise<ResultadoRed> {
+  try {
+    if (imageUrls.length < 2 || imageUrls.length > 10) {
+      return { ok: false, error: "Un carrusel admite de 2 a 10 imágenes." };
+    }
+    for (const u of imageUrls) {
+      const invalida = await validarImagenParaIG(u);
+      if (invalida) return { ok: false, error: `Imagen no válida (${u}): ${invalida}` };
+    }
+
+    // 1. Un contenedor hijo por imagen; poll de cada uno hasta FINISHED.
+    const childIds: string[] = [];
+    for (const image_url of imageUrls) {
+      const child = await graphPost<{ id: string }>(`/${igUserId}/media`, {
+        image_url, is_carousel_item: "true", access_token: pageToken,
+      });
+      let estado = "";
+      for (let i = 0; i < 30; i++) {
+        await dormir(2000);
+        const st = await graphGet<{ status_code: string }>(`/${child.id}`, { fields: "status_code", access_token: pageToken });
+        estado = st.status_code;
+        if (estado === "FINISHED") break;
+        if (estado === "ERROR" || estado === "EXPIRED") return { ok: false, error: `Hijo del carrusel en estado ${estado}` };
+      }
+      if (estado !== "FINISHED") return { ok: false, error: "Un hijo del carrusel no quedó listo a tiempo." };
+      childIds.push(child.id);
+    }
+
+    // 2. Contenedor padre CAROUSEL con los hijos; poll hasta FINISHED.
+    const parent = await graphPost<{ id: string }>(`/${igUserId}/media`, {
+      media_type: "CAROUSEL", children: childIds.join(","), caption, access_token: pageToken,
+    });
+    let estadoP = "";
+    for (let i = 0; i < 30; i++) {
+      await dormir(2000);
+      const st = await graphGet<{ status_code: string }>(`/${parent.id}`, { fields: "status_code", access_token: pageToken });
+      estadoP = st.status_code;
+      if (estadoP === "FINISHED") break;
+      if (estadoP === "ERROR" || estadoP === "EXPIRED") return { ok: false, error: `Contenedor carrusel en estado ${estadoP}` };
+    }
+    if (estadoP !== "FINISHED") return { ok: false, error: "El carrusel no quedó listo a tiempo." };
+
+    // 3. Publicar.
+    const pub = await graphPost<{ id: string }>(`/${igUserId}/media_publish`, { creation_id: parent.id, access_token: pageToken });
+    let url: string | undefined;
+    try {
+      const perma = await graphGet<{ permalink: string }>(`/${pub.id}`, { fields: "permalink", access_token: pageToken });
+      url = perma.permalink;
+    } catch { /* permalink opcional */ }
+    return { ok: true, id: pub.id, url };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "fallo carrusel IG" };
+  }
+}
+
 /** Publica en una Página de Facebook: /photos si hay imagen, /feed si no. */
 export async function publicarEnFacebook(
   pageId: string, token: string, imageUrl: string | null, message: string,

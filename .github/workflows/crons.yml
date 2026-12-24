@@ -15,6 +15,7 @@ on:
     - cron: "30 6 * * *"  # diario 06:30 UTC: followers-snapshot
     - cron: "0 8 * * 1"   # lunes 08:00 UTC: autopost-generar
     - cron: "0 8 * * 4"   # jueves 08:00 UTC: reel-recordatorio
+    - cron: "0 9 27 12 *" # 27/12 09:00 UTC (10:00 Madrid): carrusel-lanzamiento (UNA VEZ; quitar tras publicar)
   workflow_dispatch:
     inputs:
       endpoint:
@@ -47,6 +48,7 @@ jobs:
             "30 6 * * *") paths="followers-snapshot" ;;
             "0 8 * * 1") paths="autopost-generar" ;;
             "0 8 * * 4") paths="reel-recordatorio" ;;
+            "0 9 27 12 *") paths="carrusel-lanzamiento" ;;
             *) paths="${{ github.event.inputs.endpoint }}" ;;
           esac
           echo "Disparando: $paths"
