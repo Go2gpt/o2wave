@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase-admin";
 import { descifrarToken } from "@/lib/crypto-tokens";
 import { publicarCarruselEnInstagram } from "@/lib/meta/publish";
-import { SITE_URL } from "@/lib/siteUrl";
 
 export const maxDuration = 300;
 export const runtime = "nodejs";
@@ -24,10 +23,14 @@ const CERROJO = "2026-12-27";
 // Guard: no publicar por accidente antes de la fecha de lanzamiento.
 const NO_ANTES_DE = new Date("2026-12-27T00:00:00Z");
 
+// Base pública de las imágenes. OJO: se usa el dominio APEX, NO SITE_URL.
+// www.o2wave.app hace 301 a o2wave.app y Meta NO sigue redirects al descargar
+// la imagen del contenedor → el apex devuelve 200 image/png directo.
+const IMG_BASE = "https://o2wave.app";
 // 7 diapositivas 4:5 servidas como estáticos públicos (public/lanzamiento/*).
 const IMAGENES = [
   "01-portada", "02-publicar", "03-programar", "04-contador", "05-impulsa", "06-ymas", "07-cta",
-].map((n) => `${SITE_URL}/lanzamiento/${n}.png`);
+].map((n) => `${IMG_BASE}/lanzamiento/${n}.png`);
 
 const CAPTION_O2 = `o2Wave ahora publica por ti 🌊
 
