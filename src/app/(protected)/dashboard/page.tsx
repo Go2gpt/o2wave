@@ -9,6 +9,7 @@ import { calcularProximos, type DiaClave } from "@/lib/categorias";
 import Logo from "@/components/Logo";
 import Avatar from "@/components/Avatar";
 import { obtenerSeguidores } from "@/lib/followers";
+import { publicacionDirectaHabilitada } from "@/lib/flags";
 
 
 async function deletePost(formData: FormData) {
@@ -95,6 +96,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
   // Generador diario (sustituye al pack semanal). Se activa en el mismo sitio
   // (perfil#pack-semanal) y usa la misma bandera pack_semanal_activo.
   const generadorActivo = !!profile?.pack_semanal_activo;
+
+  // Conectar cuenta: solo tiene sentido ofrecerlo si el usuario tiene la
+  // publicación directa habilitada y aún no ha conectado ninguna cuenta.
+  const publicacionDirectaOn = await publicacionDirectaHabilitada(supabase, session.user.id);
+  const { count: cuentasSocialesCount } = publicacionDirectaOn
+    ? await supabase.from("user_social_accounts").select("*", { count: "exact", head: true }).eq("user_id", session.user.id).eq("activo", true)
+    : { count: 0 };
+  const necesitaConectarCuenta = publicacionDirectaOn && (cuentasSocialesCount ?? 0) === 0;
 
   const QUICK_ACTIONS = [
     { href: "/create",   icon: "✨", title: "Crear contenido",          subtitle: "Para todas tus redes sociales.", color: "#f9b23b", bg: "#fff8ef", locked: false },
@@ -214,6 +223,26 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
           </div>
         )}
       </div>
+      )}
+
+      {/* Conectar cuenta — solo si tiene publicación directa y aún no conectó ninguna */}
+      {necesitaConectarCuenta && (
+        <div className="px-5 mb-5">
+          <div className="bg-white rounded-2xl p-4 shadow-sm" style={{ border: "2px solid #f9d9a8" }}>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-11 h-11 rounded-xl flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: "#fff3e0" }}>🔗</div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-gray-800">Conecta tu Instagram y Facebook</p>
+                <p className="text-xs font-semibold" style={{ color: "#f0a020" }}>Publica directo, sin copiar y pegar</p>
+              </div>
+            </div>
+            <p className="text-xs text-gray-500 leading-relaxed mb-4">
+              Conéctala una vez y podrás publicar y programar tus posts directamente desde o2Wave, eligiendo el destino de cada uno.
+            </p>
+            <Link href="/perfil#cuentas-sociales" className="block w-full py-3 rounded-xl font-bold text-white text-sm text-center transition-all active:scale-[0.98]"
+              style={{ backgroundColor: "#f9b23b" }}>🔗 Conectar cuenta</Link>
+          </div>
+        </div>
       )}
 
       {/* Quick actions */}
