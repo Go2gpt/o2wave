@@ -427,6 +427,9 @@ function ResultContent() {
 
   const isStory = post.formato === "Story 9:16";
   const isTikTok = post.red_social === "TikTok";
+  // Publicación automática (server-side) disponible solo en Instagram/Facebook.
+  // El resto de redes es manual (Compartir / copia y pega).
+  const publicaDirecto = post.red_social === "Instagram" || post.red_social === "Facebook";
   // Modo "Solo texto": el post trae las variantes de idioma × tono y no tiene imagen.
   const variantes = post.variantes_texto || null;
   const esSoloTexto = !!variantes;
@@ -655,6 +658,19 @@ function ResultContent() {
 
           <PublicarEnCuenta redSocial={post.red_social} texto={post.texto || ""} imagenUrl={post.imagen_url ?? null} formato={post.formato} />
 
+          {/* Aviso claro cuando la red NO publica sola (X, LinkedIn, WhatsApp). */}
+          {!publicaDirecto && (
+            <div className="px-4 pt-1 pb-3">
+              <div className="flex gap-2 rounded-xl border p-3 text-sm leading-relaxed"
+                style={{ backgroundColor: "#f3f6fb", borderColor: "#d6e2f0", color: "#2b4a6b" }}>
+                <span aria-hidden="true">✋</span>
+                <p>
+                  En <strong>{post.red_social}</strong> la publicación es <strong>manual</strong>: o2Wave te prepara la imagen y el texto, y tú los pegas con <strong>Compartir</strong>. La <strong>publicación automática</strong> (sin copiar y pegar) está disponible en <strong>Instagram</strong> y <strong>Facebook</strong>.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Caso B: soporta texto pero no archivos → sugerir descargar para compartir */}
           {!canShareFiles && canShareText && (
             <p className="px-4 pb-3 text-[11px] text-gray-400">Descárgala y compártela en tu app preferida.</p>
@@ -717,6 +733,19 @@ function ResultContent() {
             </p>
           </div>
           {regenTxt && <Spinner size={4} color="gray-400" />}
+        </div>
+      )}
+
+      {/* Aviso: TikTok es manual (vídeo). o2Wave da el guion y tú grabas/publicas. */}
+      {isTikTok && (
+        <div className="mb-4">
+          <div className="flex gap-2 rounded-xl border p-3 text-sm leading-relaxed"
+            style={{ backgroundColor: "#f3f6fb", borderColor: "#d6e2f0", color: "#2b4a6b" }}>
+            <span aria-hidden="true">✋</span>
+            <p>
+              En <strong>TikTok</strong> la publicación es <strong>manual</strong>: o2Wave te da el guion y tú grabas y publicas el vídeo. La <strong>publicación automática</strong> está disponible en <strong>Instagram</strong> y <strong>Facebook</strong>.
+            </p>
+          </div>
         </div>
       )}
 

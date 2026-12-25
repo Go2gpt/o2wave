@@ -36,12 +36,14 @@ export default async function PerfilPage() {
         categoriasIniciales={categorias}
         mostrarDiasEspana={data.mostrar_dias_espana !== false}
       />
-      <Suspense fallback={null}>
-        <CuentasSociales
-          cuentas={(cuentasRows || []) as CuentaSocial[]}
-          habilitado={publicacionDirectaOn}
-        />
-      </Suspense>
+      <div id="cuentas-sociales">
+        <Suspense fallback={null}>
+          <CuentasSociales
+            cuentas={(cuentasRows || []) as CuentaSocial[]}
+            habilitado={publicacionDirectaOn}
+          />
+        </Suspense>
+      </div>
     </>
   );
 }
