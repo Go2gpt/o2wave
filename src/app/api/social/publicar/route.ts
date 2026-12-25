@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase-server";
 import { createAdminClient } from "@/lib/supabase-admin";
 import { metaOAuthConfigurado } from "@/lib/meta/config";
 import { publicarPieza, publicarStory, type CuentaPublicable } from "@/lib/meta/publish";
-import { publicacionDirectaHabilitada } from "@/lib/flags";
+import { publicacionDirectaHabilitada, esAdmin } from "@/lib/flags";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,14 +45,34 @@ export async function POST(request: NextRequest) {
   }
 
   const admin = createAdminClient();
-  const { data: cuenta } = await admin
-    .from("user_social_accounts")
-    .select("user_id, fb_page_id, ig_user_id, token_cifrado")
-    .eq("id", cuenta_id).maybeSingle();
-  if (!cuenta || (cuenta as { user_id: string }).user_id !== user.id) {
-    return NextResponse.json({ error: "Cuenta no encontrada" }, { status: 404 });
+
+  // Resolver la cuenta destino. Prefijo "autopost:" = cuenta del SISTEMA (autopost
+  // de Go2), permitida SOLO a admins reales (no la cuenta de review ni público).
+  // Sin prefijo = cuenta propia del usuario (se verifica la pertenencia).
+  let c: { fb_page_id: string | null; ig_user_id: string | null; token_cifrado: string };
+  if (cuenta_id.startsWith("autopost:")) {
+    if (!(await esAdmin(supabase, user.id))) {
+      return NextResponse.json({ error: "Cuenta no encontrada" }, { status: 404 });
+    }
+    const { data: sys } = await admin
+      .from("autopost_cuentas")
+      .select("fb_page_id, ig_user_id, token_cifrado, activo")
+      .eq("id", cuenta_id.slice("autopost:".length)).maybeSingle();
+    if (!sys || !sys.activo) {
+      return NextResponse.json({ error: "Cuenta no encontrada" }, { status: 404 });
+    }
+    c = { fb_page_id: sys.fb_page_id, ig_user_id: sys.ig_user_id, token_cifrado: sys.token_cifrado };
+  } else {
+    const { data: cuenta } = await admin
+      .from("user_social_accounts")
+      .select("user_id, fb_page_id, ig_user_id, token_cifrado")
+      .eq("id", cuenta_id).maybeSingle();
+    if (!cuenta || (cuenta as { user_id: string }).user_id !== user.id) {
+      return NextResponse.json({ error: "Cuenta no encontrada" }, { status: 404 });
+    }
+    const cc = cuenta as { fb_page_id: string | null; ig_user_id: string | null; token_cifrado: string };
+    c = { fb_page_id: cc.fb_page_id, ig_user_id: cc.ig_user_id, token_cifrado: cc.token_cifrado };
   }
-  const c = cuenta as { fb_page_id: string | null; ig_user_id: string | null; token_cifrado: string };
   if (red === "instagram" && !c.ig_user_id) {
     return NextResponse.json({ error: "Esta cuenta no tiene un Instagram Business vinculado." }, { status: 400 });
   }
