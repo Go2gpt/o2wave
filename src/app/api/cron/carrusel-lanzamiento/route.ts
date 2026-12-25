@@ -34,12 +34,14 @@ const IMAGENES = [
 
 const CAPTION_O2 = `o2Wave ahora publica por ti 🌊
 
-Crea tu contenido con IA, conéctalo a tus redes y déjalo programado. Sin copiar ni pegar.
+Crea tu contenido con IA, conéctalo a tus redes y déjalo programado.
 
 ✅ Publica directo en Instagram y Facebook
 🗓️ Programa tus posts y elige en qué cuenta salen
 📈 Contador de seguidores con gráfico de crecimiento
 💶 Impulsa un post como anuncio, desde unos pocos euros
+
+ℹ️ La publicación automática es en Instagram y Facebook. En las demás redes, compartes con un toque.
 
 Pensado para ONG, empresas y personas que comunican mejor.
 Empieza gratis en o2wave.app
@@ -50,10 +52,12 @@ const CAPTION_GO2 = `Os presentamos @o2wave.app 🌊
 
 La herramienta que hemos creado en Generación o² para que cualquier ONG, empresa o persona cree, publique y programe sus redes desde un solo sitio, con ayuda de IA.
 
-✅ Publica directo
+✅ Publica directo en Instagram y Facebook
 🗓️ Programa y elige cuenta
 📈 Mide tu crecimiento
 💶 Impulsa tus publicaciones
+
+ℹ️ La publicación automática es en Instagram y Facebook. En las demás redes, compartes con un toque.
 
 Descúbrelo en o2wave.app y síguenos en @o2wave.app
 

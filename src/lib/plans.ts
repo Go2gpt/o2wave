@@ -3,7 +3,7 @@ import type { PlanActual, PlanCiclo } from "@/types";
 /* ------------------------------ Feature gating ------------------------------ */
 
 /** Qué features incluye cada plan. Las redes usan slug en minúscula (instagram/facebook/tiktok/whatsapp). */
-const FEATURES_FULL = ["instagram", "facebook", "whatsapp", "tiktok", "linkedin", "text_image", "dias_clave", "stats_basic", "pack_semanal", "stats_advanced", "posts_ilimitados", "multi_marca", "api_access", "programador"];
+const FEATURES_FULL = ["instagram", "facebook", "x", "whatsapp", "tiktok", "linkedin", "text_image", "dias_clave", "stats_basic", "pack_semanal", "stats_advanced", "posts_ilimitados", "multi_marca", "api_access", "programador"];
 const FEATURES_FREE = ["instagram", "facebook", "whatsapp", "text_image", "dias_clave", "stats_basic"];
 /**
  * Modelo v4 — tier GRATIS de particular/empresa: generoso pero SIN la capa Pro
