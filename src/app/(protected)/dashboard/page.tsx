@@ -10,6 +10,7 @@ import Logo from "@/components/Logo";
 import Avatar from "@/components/Avatar";
 import { obtenerSeguidores } from "@/lib/followers";
 import { publicacionDirectaHabilitada } from "@/lib/flags";
+import SesionPersistenteToggle from "@/components/SesionPersistenteToggle";
 
 
 async function deletePost(formData: FormData) {
@@ -303,6 +304,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
             </div>
             <span className="text-lg font-bold flex-shrink-0" style={{ color: "#1f5a96" }}>→</span>
           </Link>
+          <SesionPersistenteToggle />
         </div>
       )}
 
